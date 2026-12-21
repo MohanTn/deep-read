@@ -1,11 +1,14 @@
 import { t } from "../../I18n";
-import { ErrorText, Figure, Source } from "./styledComponents";
+import { useThemeMode } from "../../useThemeMode";
+import DiagramViewer from "../diagram_viewer/page";
+import { ErrorText, Figure, FullSvg, Source } from "./styledComponents";
 import { useMermaidDiagram } from "./useMermaidDiagram";
 
 type Props = { code: string };
 
 export default function MermaidDiagram({ code }: Props) {
-  const { svg, error } = useMermaidDiagram(code);
+  const { mode } = useThemeMode();
+  const { svg, error } = useMermaidDiagram(code, mode);
   if (error) {
     return (
       <Figure>
@@ -16,5 +19,10 @@ export default function MermaidDiagram({ code }: Props) {
       </Figure>
     );
   }
-  return <Figure role="img" dangerouslySetInnerHTML={{ __html: svg }} />;
+  const html = { __html: svg };
+  return (
+    <DiagramViewer expanded={svg && <FullSvg dangerouslySetInnerHTML={html} />}>
+      <Figure role="img" dangerouslySetInnerHTML={html} />
+    </DiagramViewer>
+  );
 }

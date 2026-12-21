@@ -37,12 +37,17 @@ export const Status = styled.span`
 export const BarButton = styled.button`
   font: inherit;
   font-size: 14px;
-  padding: ${({ theme }) => theme.space(1)} ${({ theme }) => theme.space(3)};
+  font-weight: 500;
+  padding: ${({ theme }) => theme.space(1.5)} ${({ theme }) => theme.space(3)};
   border: 1px solid ${({ theme }) => theme.colors.border};
   border-radius: ${({ theme }) => theme.radius};
   background: ${({ theme }) => theme.colors.surface};
   color: ${({ theme }) => theme.colors.text};
   cursor: pointer;
+  &:hover:not(:disabled) {
+    border-color: ${({ theme }) => theme.colors.accent};
+    color: ${({ theme }) => theme.colors.accent};
+  }
   &:disabled {
     opacity: 0.5;
     cursor: default;
@@ -51,11 +56,12 @@ export const BarButton = styled.button`
 
 export const Article = styled.article`
   max-width: 760px;
-  margin: ${({ theme }) => theme.space(8)} auto ${({ theme }) => theme.space(24)};
-  padding: ${({ theme }) => theme.space(8)} ${({ theme }) => theme.space(12)};
+  margin: ${({ theme }) => theme.space(6)} auto ${({ theme }) => theme.space(24)};
+  padding: ${({ theme }) => theme.space(10)} ${({ theme }) => theme.space(12)};
   background: ${({ theme }) => theme.colors.surface};
-  border-radius: ${({ theme }) => theme.radius};
+  border-radius: ${({ theme }) => theme.radiusLarge};
   border: 1px solid ${({ theme }) => theme.colors.border};
+  box-shadow: ${({ theme }) => theme.cardShadow};
   @media print {
     border: none;
     margin: 0;
@@ -89,4 +95,22 @@ export const Message = styled.p`
   text-align: center;
   margin-top: ${({ theme }) => theme.space(16)};
   color: ${({ theme }) => theme.colors.muted};
+`;
+
+export const VerdictRow = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: ${({ theme }) => theme.space(1.5)};
+`;
+
+export const CheckLabel = styled.label`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.space(2)};
+  font-size: 13px;
+  color: ${({ theme }) => theme.colors.text};
+  cursor: pointer;
+  input {
+    accent-color: ${({ theme }) => theme.colors.accent};
+  }
 `;

@@ -4,14 +4,12 @@ import { navigate } from "../../useHashRoute";
 
 export function useDocList() {
   const [docs, setDocs] = useState<DocSummary[]>([]);
-  const [agent, setAgent] = useState("");
   const [topic, setTopic] = useState("");
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
     api.listDocs().then(setDocs, (e: Error) => setError(e.message));
-    api.health().then((h) => setAgent(h.agent), () => {});
   }, []);
 
   const startTopic = async () => {
@@ -29,5 +27,5 @@ export function useDocList() {
     }
   };
 
-  return { docs, agent, topic, setTopic, draft, error, startTopic };
+  return { docs, topic, setTopic, draft, error, startTopic };
 }

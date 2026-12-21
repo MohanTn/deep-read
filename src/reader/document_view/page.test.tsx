@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { api, type Doc } from "../../lib/api";
 import { renderWithTheme } from "../../test-utils";
@@ -21,7 +21,11 @@ function selectText(node: Node) {
 }
 
 describe("DocumentView", () => {
-  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(api, "health").mockResolvedValue({ ok: true, agent: "claude", model: "", research: true });
+    vi.spyOn(api, "listDocs").mockResolvedValue([{ id: "abc", title: "Networking", updatedAt: doc.updatedAt }]);
+  });
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
@@ -47,6 +51,9 @@ describe("DocumentView", () => {
     await act(() => vi.advanceTimersByTimeAsync(1));
 
     await user.click(screen.getByRole("button", { name: "Ask" }));
+    const side = screen.getByRole("complementary", { name: "Assistant panel" });
+    expect(within(side).getByRole("dialog", { name: "Ask about the selection" })).toBeInTheDocument();
+    expect(within(screen.getByRole("main")).getByText("UDP does not.")).toBeVisible();
     await user.type(screen.getByLabelText("Your question"), "What window?{Enter}");
     await screen.findByText("Credits.");
     await user.click(screen.getByRole("button", { name: "Merge into document" }));
@@ -58,6 +65,130 @@ describe("DocumentView", () => {
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
+  });
+
+  it("collapses and expands sections from the heading, the outline and collapse all", async () => {
+    const sectioned: Doc = {
+      ...doc,
+      markdown: "# Networking\n\nIntro.\n\n## TCP\n\nTCP uses a sliding window.\n\n## UDP\n\nUDP does not.\n",
+    };
+    vi.spyOn(api, "getDoc").mockResolvedValue(sectioned);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderWithTheme(<DocumentView docId="abc" />);
+    const article = await screen.findByRole("article");
+
+    await user.click(within(article).getByRole("button", { name: "Collapse section: TCP" }));
+    expect(screen.queryByText("TCP uses a sliding window.")).toBeNull();
+    expect(screen.getByText("UDP does not.")).toBeInTheDocument();
+
+    const outline = screen.getByRole("navigation", { name: "Outline" });
+    await user.click(within(outline).getByRole("button", { name: "Expand section: TCP" }));
+    expect(screen.getByText("TCP uses a sliding window.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Collapse all" }));
+    expect(screen.queryByText("TCP uses a sliding window.")).toBeNull();
+    expect(screen.queryByText("UDP does not.")).toBeNull();
+    expect(screen.getByText("Intro.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Expand all" }));
+    expect(screen.getByText("UDP does not.")).toBeInTheDocument();
+  });
+
+  it("shows the file path and applies accepted deep research", async () => {
+    vi.spyOn(api, "getDoc").mockResolvedValue({ ...doc, filePath: "/tmp/networking.md" });
+    const researched = "# Networking\n\nTCP uses a sliding window [[1]](https://a.example).\n\n## References\n\n1. [A](https://a.example)\n";
+    vi.spyOn(api, "ask").mockResolvedValue(`<document>\n${researched}</document>\n<changes>\n- Cited TCP\n</changes>`);
+    const save = vi.spyOn(api, "saveDoc").mockImplementation(async (_id, markdown) => ({ ...doc, markdown, versions: [doc.markdown] }));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderWithTheme(<DocumentView docId="abc" />);
+
+    expect(await screen.findByText("/tmp/networking.md")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Deep research" }));
+    await user.click(await screen.findByRole("button", { name: "Accept corrections" }));
+    expect(save).toHaveBeenCalledWith("abc", researched, []);
+    expect(screen.queryByRole("dialog", { name: "Deep research" })).toBeNull();
+    expect(within(screen.getByRole("article")).getByRole("heading", { name: "References" })).toBeInTheDocument();
+  });
+
+  it("fact-checks only the selected passage and stores its verdicts", async () => {
+    vi.spyOn(api, "getDoc").mockResolvedValue(doc);
+    const sources = [{ n: 1, title: "RFC 768", url: "https://b.example/udp", site: "IETF" }];
+    const claims = [{ text: "UDP does not retransmit lost packets", verdict: "supported", url: "https://b.example/udp", quote: "no retransmission" }];
+    const reply = [
+      "<document>\nUDP does not retransmit lost packets [[1]](https://b.example/udp).\n</document>",
+      `<sources>\n${JSON.stringify(sources)}\n</sources>`,
+      `<claims>\n${JSON.stringify(claims)}\n</claims>`,
+      "<changes>\n- Made the UDP claim specific\n</changes>",
+    ].join("\n");
+    const ask = vi.spyOn(api, "ask").mockResolvedValue(reply);
+    const save = vi
+      .spyOn(api, "saveDoc")
+      .mockImplementation(async (_id, markdown, saved) => ({ ...doc, markdown, claims: saved, versions: [doc.markdown] }));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderWithTheme(<DocumentView docId="abc" />);
+
+    const para = await screen.findByText("UDP does not.");
+    selectText(para);
+    fireEvent.mouseUp(para);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    await user.click(screen.getByRole("button", { name: "Fact-check" }));
+
+    expect(ask.mock.calls[0][0]).toEqual({ mode: "research", document: doc.markdown, passage: "UDP does not." });
+    await user.click(await screen.findByRole("button", { name: "Accept corrections" }));
+    expect(save).toHaveBeenCalledWith(
+      "abc",
+      "# Networking\n\nTCP uses a sliding window.\n\nUDP does not retransmit lost packets [[1]](https://b.example/udp).\n\n## References\n\n1. [RFC 768](https://b.example/udp), IETF\n",
+      claims,
+    );
+    expect(screen.getByLabelText("Claim verdicts")).toHaveTextContent("Supported 1");
+  });
+
+  it("highlights claim verdicts, opens evidence on click and previews citations on hover", async () => {
+    const registry = new Map<string, unknown>();
+    class FakeHighlight {
+      ranges: Range[];
+      constructor(...ranges: Range[]) {
+        this.ranges = ranges;
+      }
+    }
+    vi.stubGlobal("CSS", { highlights: registry });
+    vi.stubGlobal("Highlight", FakeHighlight);
+    const rect = { left: 0, right: 500, top: 0, bottom: 500, width: 500, height: 500, x: 0, y: 0 };
+    Range.prototype.getClientRects = () => [rect] as unknown as DOMRectList;
+    vi.spyOn(api, "getDoc").mockResolvedValue({
+      ...doc,
+      markdown: "# Networking\n\nTCP uses a **sliding** window [[1]](https://a.example/tcp).\n\n## References\n\n1. [TCP spec](https://a.example/tcp), IETF\n",
+      claims: [
+        { text: "TCP uses a sliding window", verdict: "contradicted", url: "https://a.example/tcp", quote: "TCP uses a sliding window", note: "Was wrong." },
+        { text: "Not on the page", verdict: "supported" },
+      ],
+    });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderWithTheme(<DocumentView docId="abc" />);
+
+    const link = await screen.findByRole("link", { name: "[1]" });
+    await waitFor(() => expect(registry.has("dr-contradicted")).toBe(true));
+    expect((registry.get("dr-contradicted") as FakeHighlight).ranges[0].toString()).toBe("TCP uses a sliding window");
+    expect((registry.get("dr-supported") as FakeHighlight).ranges).toHaveLength(0);
+    expect(screen.getByLabelText("Claim verdicts")).toHaveTextContent("Corrected 1");
+
+    fireEvent.mouseOver(link);
+    const hover = screen.getByRole("dialog", { name: "Evidence" });
+    expect(hover).toHaveTextContent("[1]");
+    expect(within(hover).getByRole("link", { name: "TCP spec" })).toHaveAttribute("href", "https://a.example/tcp");
+    fireEvent.mouseOut(link);
+    await act(() => vi.advanceTimersByTimeAsync(250));
+    expect(screen.queryByRole("dialog", { name: "Evidence" })).toBeNull();
+
+    fireEvent.click(screen.getByText("sliding"), { clientX: 10, clientY: 10 });
+    const card = screen.getByRole("dialog", { name: "Evidence" });
+    expect(card).toHaveTextContent("Corrected");
+    expect(card).toHaveTextContent("Was wrong.");
+
+    await user.click(screen.getByLabelText("Highlight verdicts"));
+    expect(registry.has("dr-contradicted")).toBe(false);
+    delete (Range.prototype as Partial<Range>).getClientRects;
+    vi.unstubAllGlobals();
   });
 
   it("shows not found for a missing document", async () => {

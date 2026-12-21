@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { api } from "../../lib/api";
 import { renderWithTheme } from "../../test-utils";
@@ -13,7 +13,8 @@ describe("DocList", () => {
   it("lists saved documents", async () => {
     vi.spyOn(api, "listDocs").mockResolvedValue([{ id: "a1", title: "Kubernetes", updatedAt: "2026-01-01T00:00:00Z" }]);
     renderWithTheme(<DocList />);
-    expect(await screen.findByRole("link", { name: /Kubernetes/ })).toHaveAttribute("href", "#/doc/a1");
+    const main = within(screen.getByRole("main"));
+    expect(await main.findByRole("link", { name: /Kubernetes/ })).toHaveAttribute("href", "#/doc/a1");
   });
 
   it("generates a new document from a topic and opens it", async () => {

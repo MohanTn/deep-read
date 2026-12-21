@@ -49,10 +49,22 @@ You can also start a topic from the home page at http://127.0.0.1:4777.
 3. **Merge into document.** The agent rewrites just that passage to include what you learned. Review the preview, then accept or discard. **Insert as note** adds the Q&A as a quote block after the passage instead.
 4. **Undo** steps back through every saved version. **Edit source** edits the raw markdown.
 
+## Control panel
+
+The left panel shows the agent and model in use (`DEEPREAD_AGENT`, `DEEPREAD_MODEL`), recent documents, and a dark/light switch (dark by default, remembered per browser). With a document open it also shows:
+
+- **File.** The markdown file the document came from (`deep-read open <file>`) or was last saved to, plus where Deep Read stores it. **Save as** writes the current markdown to any path you type, such as `~/notes/raft.md`. It asks before overwriting and only works from the machine running the server.
+- **Deep research.** The agent searches the web, fact-checks every claim, and returns a corrected document with `[n]` citations and a `## References` list. You review the corrections and preview, then accept or discard. Undo works afterwards. This only works with the `claude` agent, which gets the `WebSearch` and `WebFetch` tools and nothing else.
+- **Fact-check a passage.** Select text and pick **Fact-check** to research only that passage. It is faster and cheaper than a whole-document run, and new sources are appended to the existing References.
+- **Claim verdicts.** Each research run marks the claims it checked: green is supported, red was corrected, yellow is unresolved. Click a marked sentence to see the source and the quote behind it. Turn the marks off with **Highlight verdicts** in the control panel.
+- **Citation previews.** Hover over any `[n]` citation to see the source title, site and quoted evidence.
+- **Outline.** A mini map of the headings that highlights the current section. Click to jump, use the arrows to fold sections, or **Collapse all** / **Expand all**. Headings in the document have the same fold arrows.
+
 ## Diagrams
 
 - Mermaid: ` ```mermaid ` fences, rendered locally.
 - draw.io: ` ```drawio ` fences containing `<mxfile>` XML, shown in the hosted diagrams.net viewer (needs internet).
+- **Expand** on any diagram opens a full-screen view. For mermaid, scroll to zoom and drag to pan. draw.io uses the viewer's own zoom controls.
 
 ## Export
 

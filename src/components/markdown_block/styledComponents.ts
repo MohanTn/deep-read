@@ -1,16 +1,30 @@
 import styled, { css } from "styled-components";
 
-export const BlockWrapper = styled.div<{ $active?: boolean }>`
+export const BlockWrapper = styled.div<{ $active?: boolean; $collapsible?: boolean }>`
   font-family: ${({ theme }) => theme.fonts.body};
   font-size: 18px;
   line-height: 1.65;
   border-radius: ${({ theme }) => theme.radius};
   transition: background 0.2s;
+  scroll-margin-top: ${({ theme }) => theme.space(16)};
   ${({ $active, theme }) =>
     $active &&
     css`
       background: ${theme.colors.highlight};
       box-shadow: 0 0 0 ${theme.space(2)} ${theme.colors.highlight};
+    `}
+  ${({ $collapsible, theme }) =>
+    $collapsible &&
+    css`
+      /* The toggle sits in the article's left padding, so heading text stays aligned with the body. */
+      display: flex;
+      align-items: baseline;
+      gap: ${theme.space(2)};
+      margin-left: calc(-1 * ${theme.space(7)});
+      & > div {
+        flex: 1;
+        min-width: 0;
+      }
     `}
 
   h1, h2, h3, h4 {
@@ -47,4 +61,22 @@ export const BlockWrapper = styled.div<{ $active?: boolean }>`
   }
   img { max-width: 100%; }
   a { color: ${({ theme }) => theme.colors.accent}; }
+`;
+
+export const SectionToggle = styled.button`
+  flex: none;
+  width: ${({ theme }) => theme.space(5)};
+  padding: 0;
+  border: none;
+  background: none;
+  color: ${({ theme }) => theme.colors.muted};
+  font-size: 14px;
+  cursor: pointer;
+  user-select: none;
+  &:hover {
+    color: ${({ theme }) => theme.colors.accent};
+  }
+  @media print {
+    visibility: hidden;
+  }
 `;

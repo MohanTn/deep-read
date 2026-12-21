@@ -8,3 +8,9 @@ export const Frame = styled.iframe`
   margin: ${({ theme }) => theme.space(4)} 0;
   background: ${({ theme }) => theme.colors.surface};
 `;
+
+export const FullFrame = styled.iframe`
+  flex: 1;
+  border: 0;
+  background: ${({ theme }) => theme.colors.surface};
+`;

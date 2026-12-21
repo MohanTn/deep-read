@@ -1,18 +1,12 @@
 import styled from "styled-components";
 
-export const Panel = styled.aside`
-  position: fixed;
-  top: ${({ theme }) => theme.space(16)};
-  right: ${({ theme }) => theme.space(4)};
-  bottom: ${({ theme }) => theme.space(4)};
-  width: min(560px, calc(100vw - 32px));
-  z-index: 30;
+/** Fills the docked right column of the app shell, so the document stays readable beside it. */
+export const Panel = styled.div`
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   background: ${({ theme }) => theme.colors.surface};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radius};
-  box-shadow: ${({ theme }) => theme.shadow};
   @media print {
     display: none;
   }
@@ -22,7 +16,9 @@ export const Header = styled.div`
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: ${({ theme }) => theme.space(3)} ${({ theme }) => theme.space(4)};
+  gap: ${({ theme }) => theme.space(2)};
+  min-height: 49px;
+  padding: ${({ theme }) => theme.space(2)} ${({ theme }) => theme.space(4)};
   border-bottom: 1px solid ${({ theme }) => theme.colors.border};
 `;
 

@@ -2,12 +2,39 @@ import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 
+/** A fact-checked claim from deep research, located in the document by its exact text. */
+export type Claim = {
+  text: string;
+  verdict: "supported" | "contradicted" | "unresolved";
+  url?: string;
+  quote?: string;
+  note?: string;
+};
+
+const VERDICTS = new Set(["supported", "contradicted", "unresolved"]);
+
+/** Validates claims from a request body, dropping malformed entries. Undefined when the body has none. */
+export function toClaims(value: unknown): Claim[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const opt = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+  return value.flatMap((c: unknown) => {
+    if (typeof c !== "object" || c === null) return [];
+    const r = c as Record<string, unknown>;
+    if (typeof r.text !== "string" || !r.text.trim() || typeof r.verdict !== "string" || !VERDICTS.has(r.verdict)) return [];
+    return [{ text: r.text, verdict: r.verdict as Claim["verdict"], url: opt(r.url), quote: opt(r.quote), note: opt(r.note) }];
+  });
+}
+
 export type Doc = {
   id: string;
   title: string;
   markdown: string;
   versions: string[];
   updatedAt: string;
+  /** Markdown file the document was opened from or last saved to, if any. */
+  filePath?: string;
+  /** Verdicts from the latest deep research runs. */
+  claims?: Claim[];
 };
 
 export type DocSummary = Pick<Doc, "id" | "title" | "updatedAt">;
@@ -43,6 +70,9 @@ export function createDocStore(dir: string) {
   return {
     get,
 
+    /** Where the document's JSON record lives on disk. */
+    pathOf: file,
+
     async list(): Promise<DocSummary[]> {
       await mkdir(dir, { recursive: true });
       const names = (await readdir(dir)).filter((n) => n.endsWith(".json"));
@@ -53,17 +83,24 @@ export function createDocStore(dir: string) {
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     },
 
-    async create(markdown: string, title?: string): Promise<Doc> {
+    async create(markdown: string, title?: string, filePath?: string): Promise<Doc> {
       const id = randomUUID().slice(0, 8);
-      return save({ id, title: title || titleFrom(markdown), markdown, versions: [], updatedAt: new Date().toISOString() });
+      return save({ id, title: title || titleFrom(markdown), markdown, versions: [], updatedAt: new Date().toISOString(), filePath });
     },
 
-    async update(id: string, markdown: string): Promise<Doc | undefined> {
+    async setFilePath(id: string, filePath: string): Promise<Doc | undefined> {
+      const doc = await get(id);
+      return doc && save({ ...doc, filePath });
+    },
+
+    /** Saves new markdown as a version. `claims`, when given, replaces the stored research verdicts. */
+    async update(id: string, markdown: string, claims?: Claim[]): Promise<Doc | undefined> {
       const doc = await get(id);
       if (!doc) return undefined;
-      if (doc.markdown === markdown) return doc;
+      const withClaims = claims ? { ...doc, claims } : doc;
+      if (doc.markdown === markdown) return claims ? save(withClaims) : doc;
       const versions = [...doc.versions, doc.markdown].slice(-MAX_VERSIONS);
-      return save({ ...doc, markdown, versions, updatedAt: new Date().toISOString() });
+      return save({ ...withClaims, markdown, versions, updatedAt: new Date().toISOString() });
     },
 
     async undo(id: string): Promise<Doc | undefined> {

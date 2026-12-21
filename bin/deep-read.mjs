@@ -4,7 +4,7 @@
 import { spawn } from "node:child_process";
 import { openSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const port = Number(process.env.DEEPREAD_PORT ?? 4777);
@@ -67,11 +67,12 @@ async function main(argv) {
   const titleIdx = rest.indexOf("--title");
   const title = titleIdx >= 0 ? rest[titleIdx + 1] : undefined;
   const markdown = readInput(rest[0]);
+  const filePath = rest[0] === "-" ? undefined : resolve(rest[0]);
   await ensureServer();
   const res = await fetch(`${base}/api/docs`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ markdown, title }),
+    body: JSON.stringify({ markdown, title, filePath }),
   });
   if (!res.ok) throw new Error(`server rejected document: ${res.status} ${await res.text()}`);
   const doc = await res.json();

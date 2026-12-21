@@ -1,13 +1,29 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { readFile } from "node:fs/promises";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { extname, join, normalize, resolve } from "node:path";
+import { dirname, extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createAgentRunner, resolveAgent, type RunAgent } from "./agent.ts";
-import { createDocStore, type DocStore } from "./docStore.ts";
+import { createAgentRunner, resolveAgent, supportsWeb, type RunAgent } from "./agent.ts";
+import { createDocStore, toClaims, type Doc, type DocStore } from "./docStore.ts";
 import { buildPrompt, type AskRequest } from "./prompts.ts";
+import { isLoopback, resolveSavePath } from "./saveAs.ts";
 
-type Deps = { store: DocStore; runAgent: RunAgent; staticDir: string; agentName: string };
+type Deps = {
+  store: DocStore;
+  runAgent: RunAgent;
+  staticDir: string;
+  agentName: string;
+  /** Model passed to the agent CLI, empty when the CLI picks its own default. */
+  modelName?: string;
+  homeDir?: string;
+  /** App version shown in the UI. */
+  version?: string;
+};
+
+const MODES = ["ask", "simplify", "merge", "start", "research"] as const;
+const isMode = (v: string | undefined): v is AskRequest["mode"] => MODES.some((m) => m === v);
+
+const exists = (path: string) => access(path).then(() => true, () => false);
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -53,11 +69,13 @@ async function serveStatic(res: ServerResponse, staticDir: string, pathname: str
   }
 }
 
-async function handleAsk(req: IncomingMessage, res: ServerResponse, runAgent: RunAgent) {
+async function handleAsk(req: IncomingMessage, res: ServerResponse, runAgent: RunAgent, agentName: string) {
   const body = await readJson(req);
   const mode = str(body.mode);
-  if (mode !== "ask" && mode !== "simplify" && mode !== "merge" && mode !== "start") {
-    return sendJson(res, 400, { error: "invalid mode" });
+  if (!isMode(mode)) return sendJson(res, 400, { error: "invalid mode" });
+  const web = mode === "research";
+  if (web && !supportsWeb(agentName)) {
+    return sendJson(res, 400, { error: `Deep research needs web search, which deep-read only enables for the claude agent (current: ${agentName}).` });
   }
   const askReq: AskRequest = {
     mode,
@@ -71,7 +89,7 @@ async function handleAsk(req: IncomingMessage, res: ServerResponse, runAgent: Ru
   res.on("close", () => controller.abort());
   res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-cache" });
   try {
-    await runAgent(buildPrompt(askReq), (text) => res.write(text), controller.signal);
+    await runAgent(buildPrompt(askReq), (text) => res.write(text), controller.signal, { web });
     res.end();
   } catch (err) {
     // Headers are already sent, so the error travels in-band with a marker the client recognises.
@@ -79,33 +97,65 @@ async function handleAsk(req: IncomingMessage, res: ServerResponse, runAgent: Ru
   }
 }
 
-export function createApp({ store, runAgent, staticDir, agentName }: Deps) {
+async function handleSaveAs(req: IncomingMessage, res: ServerResponse, store: DocStore, id: string, homeDir: string): Promise<void> {
+  if (!isLoopback(req.socket.remoteAddress)) return sendJson(res, 403, { error: "Save as only works from this machine." });
+  const body = await readJson(req);
+  let target: string;
+  try {
+    target = resolveSavePath(str(body.path) ?? "", homeDir);
+  } catch (err) {
+    return sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+  }
+  const doc = await store.get(id);
+  if (!doc) return sendJson(res, 404, { error: "not found" });
+  if (target !== doc.filePath && body.overwrite !== true && (await exists(target))) {
+    return sendJson(res, 409, { error: "exists", path: target });
+  }
+  await mkdir(dirname(target), { recursive: true });
+  await writeFile(target, doc.markdown);
+  const saved = await store.setFilePath(id, target);
+  return sendJson(res, 200, saved && { ...saved, storePath: store.pathOf(id) });
+}
+
+export function createApp({ store, runAgent, staticDir, agentName, modelName = "", homeDir = homedir(), version = "" }: Deps) {
+  const withPath = (doc: Doc) => ({ ...doc, storePath: store.pathOf(doc.id) });
   return createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname;
     const method = req.method ?? "GET";
-    const docMatch = path.match(/^\/api\/docs\/([\w-]+)(\/undo)?$/);
+    const docMatch = path.match(/^\/api\/docs\/([\w-]+)(\/undo|\/save-as)?$/);
     try {
-      if (path === "/api/health") return sendJson(res, 200, { ok: true, agent: agentName, pid: process.pid });
-      if (path === "/api/ask" && method === "POST") return await handleAsk(req, res, runAgent);
+      if (path === "/api/health") {
+        return sendJson(res, 200, {
+          ok: true,
+          agent: agentName,
+          model: modelName,
+          research: supportsWeb(agentName),
+          version,
+          pid: process.pid,
+        });
+      }
+      if (path === "/api/ask" && method === "POST") return await handleAsk(req, res, runAgent, agentName);
       if (path === "/api/docs" && method === "GET") return sendJson(res, 200, await store.list());
       if (path === "/api/docs" && method === "POST") {
         const body = await readJson(req);
         const markdown = str(body.markdown);
         if (!markdown) return sendJson(res, 400, { error: "markdown is required" });
-        return sendJson(res, 201, await store.create(markdown, str(body.title)));
+        return sendJson(res, 201, withPath(await store.create(markdown, str(body.title), str(body.filePath))));
       }
       if (docMatch) {
-        const [, id, undo] = docMatch;
+        const [, id, action] = docMatch;
         let doc;
-        if (undo && method === "POST") doc = await store.undo(id);
-        else if (!undo && method === "GET") doc = await store.get(id);
-        else if (!undo && method === "PUT") {
-          const markdown = str((await readJson(req)).markdown);
+        if (action === "/save-as" && method === "POST") return await handleSaveAs(req, res, store, id, homeDir);
+        if (action === "/undo" && method === "POST") doc = await store.undo(id);
+        else if (!action && method === "GET") doc = await store.get(id);
+        else if (!action && method === "PUT") {
+          const body = await readJson(req);
+          const markdown = str(body.markdown);
           if (markdown === undefined) return sendJson(res, 400, { error: "markdown is required" });
-          doc = await store.update(id, markdown);
+          doc = await store.update(id, markdown, toClaims(body.claims));
         } else return sendJson(res, 405, { error: "method not allowed" });
-        return doc ? sendJson(res, 200, doc) : sendJson(res, 404, { error: "not found" });
+        return doc ? sendJson(res, 200, withPath(doc)) : sendJson(res, 404, { error: "not found" });
       }
       if (path.startsWith("/api/")) return sendJson(res, 404, { error: "not found" });
       return await serveStatic(res, staticDir, path);
@@ -115,15 +165,27 @@ export function createApp({ store, runAgent, staticDir, agentName }: Deps) {
   });
 }
 
-export function startServer() {
+async function readVersion(): Promise<string> {
+  try {
+    const pkg: unknown = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+    return typeof pkg === "object" && pkg !== null && "version" in pkg ? String(pkg.version) : "";
+  } catch {
+    return "";
+  }
+}
+
+export async function startServer() {
   const port = Number(process.env.DEEPREAD_PORT ?? 4777);
   const agentName = resolveAgent(process.env.DEEPREAD_AGENT);
   const home = process.env.DEEPREAD_HOME ?? join(homedir(), ".deep-read");
+  const model = process.env.DEEPREAD_MODEL;
   const app = createApp({
     store: createDocStore(join(home, "docs")),
-    runAgent: createAgentRunner(agentName, process.env.DEEPREAD_MODEL),
+    runAgent: createAgentRunner(agentName, model),
     staticDir: fileURLToPath(new URL("../dist", import.meta.url)),
     agentName,
+    modelName: model,
+    version: await readVersion(),
   });
   const host = process.env.DEEPREAD_HOST ?? "127.0.0.1";
   app.listen(port, host, () => {
