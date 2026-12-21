@@ -20,6 +20,14 @@ export const t = {
     saving: "Saving…",
     hint: "Select text to ask a question or simplify it.",
   },
+  textSettings: {
+    label: "Text settings",
+    zoomIn: "Increase text size",
+    zoomOut: "Decrease text size",
+    reset: "Reset text size",
+    font: "Text font",
+    fonts: { body: "Serif", book: "Book", ui: "Sans-serif", mono: "Monospace" },
+  },
   selection: {
     ask: "Ask",
     simplify: "Simplify",

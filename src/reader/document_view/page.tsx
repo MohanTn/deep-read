@@ -12,6 +12,8 @@ import FilePanel from "../file_panel/page";
 import Outline from "../outline/page";
 import ResearchPanel from "../research_panel/page";
 import SelectionToolbar from "../selection_toolbar/page";
+import TextSettings from "../text_settings/page";
+import { useTextSettings } from "../text_settings/useTextSettings";
 import { Article, BarButton, CheckLabel, Hint, Message, Page, SourceEditor, Status, Title, TopBar, VerdictRow } from "./styledComponents";
 import { useDocumentView } from "./useDocumentView";
 
@@ -19,6 +21,7 @@ type Props = { docId: string };
 
 export default function DocumentView({ docId }: Props) {
   const view = useDocumentView(docId);
+  const text = useTextSettings();
   const { doc, popup } = view;
   const claims = doc?.claims ?? [];
   const renderKey = `${doc?.markdown.length ?? 0}:${[...view.hidden].join(",")}:${view.draft === null}`;
@@ -102,6 +105,7 @@ export default function DocumentView({ docId }: Props) {
           <BarButton onClick={() => navigate({ name: "home" })}>{t.reader.back}</BarButton>
           <Title>{doc.title}</Title>
           {view.saving && <Status>{t.reader.saving}</Status>}
+          <TextSettings settings={text} />
           {view.draft === null ? (
             <>
               <BarButton onClick={view.undo} disabled={!view.canUndo}>
@@ -118,7 +122,7 @@ export default function DocumentView({ docId }: Props) {
           )}
         </TopBar>
         {view.draft === null && <Hint>{t.reader.hint}</Hint>}
-        <Article ref={view.contentRef} onMouseUp={view.handleMouseUp} {...evidence.handlers}>
+        <Article $scale={text.scale} $font={text.font} ref={view.contentRef} onMouseUp={view.handleMouseUp} {...evidence.handlers}>
           {view.draft === null ? (
             view.blocks
               .filter((b) => !view.hidden.has(b.index))

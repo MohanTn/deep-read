@@ -1,8 +1,8 @@
 import styled, { css } from "styled-components";
 
 export const BlockWrapper = styled.div<{ $active?: boolean; $collapsible?: boolean }>`
-  font-family: ${({ theme }) => theme.fonts.body};
-  font-size: 18px;
+  font-family: var(--reader-font, ${({ theme }) => theme.fonts.body});
+  font-size: calc(18px * var(--reader-scale, 1));
   line-height: 1.65;
   border-radius: ${({ theme }) => theme.radius};
   transition: background 0.2s;

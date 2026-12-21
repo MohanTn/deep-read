@@ -62,6 +62,7 @@ export const theme = {
   colors,
   fonts: {
     body: "'Charter', 'Georgia', serif",
+    book: "'Iowan Old Style', 'Palatino Linotype', 'Palatino', 'Book Antiqua', serif",
     ui: "'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif",
     mono: "'JetBrains Mono', 'Fira Code', monospace",
   },
