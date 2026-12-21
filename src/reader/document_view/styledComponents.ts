@@ -1,4 +1,5 @@
 import styled from "styled-components";
+import type { ReaderFont } from "../text_settings/useTextSettings";
 
 export const Page = styled.div`
   min-height: 100vh;
@@ -54,7 +55,10 @@ export const BarButton = styled.button`
   }
 `;
 
-export const Article = styled.article`
+/** Sets the reader zoom and font as CSS variables, so only the text column changes. */
+export const Article = styled.article<{ $scale: number; $font: ReaderFont }>`
+  --reader-scale: ${({ $scale }) => $scale};
+  --reader-font: ${({ theme, $font }) => theme.fonts[$font]};
   max-width: 760px;
   margin: ${({ theme }) => theme.space(6)} auto ${({ theme }) => theme.space(24)};
   padding: ${({ theme }) => theme.space(10)} ${({ theme }) => theme.space(12)};
@@ -84,7 +88,7 @@ export const SourceEditor = styled.textarea`
   width: 100%;
   min-height: 70vh;
   font-family: ${({ theme }) => theme.fonts.mono};
-  font-size: 14px;
+  font-size: calc(14px * var(--reader-scale, 1));
   line-height: 1.5;
   border: 1px solid ${({ theme }) => theme.colors.border};
   border-radius: ${({ theme }) => theme.radius};
