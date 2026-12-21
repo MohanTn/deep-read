@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "styled-components";
 import { api } from "../../lib/api";
@@ -6,114 +6,131 @@ import { theme } from "../../theme";
 import { renderWithTheme } from "../../test-utils";
 import AppShell from "./page";
 
+const title = <span>Orders API</span>;
+
 describe("AppShell", () => {
   beforeEach(() => {
     localStorage.clear();
     vi.spyOn(api, "health").mockResolvedValue({ ok: true, agent: "claude", model: "opus", version: "1.2.0" });
+    vi.spyOn(api, "listTemplates").mockResolvedValue([{ id: "prd", name: "Technical PRD", short: "PRD", description: "" }]);
     vi.spyOn(api, "listDocs").mockResolvedValue([
       { id: "a1", title: "Raft", updatedAt: "2026-01-02T00:00:00Z" },
-      { id: "b2", title: "TCP", updatedAt: "2026-01-01T00:00:00Z" },
+      { id: "b2", title: "Orders API", updatedAt: "2026-01-01T00:00:00Z", template: "prd" },
     ]);
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it("shows agent, model, recent documents and page tools around the content", async () => {
+  it("puts a full-width header above the sidebar, page and chat", async () => {
     renderWithTheme(
-      <AppShell currentDocId="b2" tools={<p>tools here</p>}>
+      <AppShell title={title} actions={<button type="button">Undo</button>} chat={<p>chat here</p>}>
         <p>content</p>
       </AppShell>,
     );
-    const panel = screen.getByRole("complementary", { name: "Control panel" });
-    expect(await screen.findByText("opus")).toBeInTheDocument();
-    expect(panel).toHaveTextContent("claude");
-    expect(panel).toHaveTextContent("Active");
-    expect(panel).toHaveTextContent("v1.2.0");
-    expect(screen.getByRole("link", { name: "TCP" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("link", { name: "Raft" })).toHaveAttribute("href", "#/doc/a1");
-    expect(panel).toHaveTextContent("tools here");
-    // Order: Agent & Model, then page tools, then Recent Documents last.
-    const text = panel.textContent ?? "";
-    expect(text.indexOf("Agent & Model")).toBeLessThan(text.indexOf("tools here"));
-    expect(text.indexOf("tools here")).toBeLessThan(text.indexOf("Recent Documents"));
-    expect(screen.getByText("content")).toBeInTheDocument();
+    const header = screen.getByRole("banner");
+    expect(header.parentElement).toBe(screen.getByRole("main").parentElement);
+    expect(within(header).getByText("Deep Read")).toBeInTheDocument();
+    expect(within(header).getByText("Orders API")).toBeInTheDocument();
+    expect(within(header).getByRole("button", { name: "Undo" })).toBeInTheDocument();
+    expect(within(header).getByRole("button", { name: "New…" })).toBeInTheDocument();
+    expect(within(header).getByRole("button", { name: "Chat" })).toBeInTheDocument();
+    expect(screen.getByRole("main")).toHaveTextContent("content");
+    expect(screen.getByRole("complementary", { name: "Chat" })).toHaveTextContent("chat here");
+  });
+
+  it("lists documents with template tags, then page tools, then the agent", async () => {
+    renderWithTheme(
+      <AppShell currentDocId="b2" title={title} tools={<p>tools here</p>}>
+        <p>content</p>
+      </AppShell>,
+    );
+    const sidebar = screen.getByRole("complementary", { name: "Sidebar" });
+    expect(await within(sidebar).findByText("opus")).toBeInTheDocument();
+    expect(sidebar).toHaveTextContent("claude");
+    expect(sidebar).toHaveTextContent("1.2.0");
+    const current = within(sidebar).getByRole("link", { name: /Orders API/ });
+    expect(current).toHaveAttribute("aria-current", "page");
+    expect(await within(current).findByText("PRD")).toBeInTheDocument();
+    expect(within(sidebar).getByRole("link", { name: "Raft" })).toHaveAttribute("href", "#/doc/a1");
+    const text = sidebar.textContent ?? "";
+    expect(text.indexOf("Documents")).toBeLessThan(text.indexOf("tools here"));
+    expect(text.indexOf("tools here")).toBeLessThan(text.indexOf("Agent"));
   });
 
   it("starts in dark mode and switches to light mode, remembering the choice", async () => {
     const user = userEvent.setup();
-    renderWithTheme(<AppShell>{null}</AppShell>);
-    const toggle = screen.getByRole("switch", { name: "Dark mode" });
-    expect(toggle).toHaveAttribute("aria-checked", "true");
-    await user.click(toggle);
-    expect(toggle).toHaveAttribute("aria-checked", "false");
+    renderWithTheme(<AppShell title={title}>{null}</AppShell>);
+    await user.click(screen.getByRole("button", { name: "Switch to light mode" }));
     expect(document.documentElement.dataset.theme).toBe("light");
     expect(localStorage.getItem("deep-read:theme")).toBe("light");
-    await user.click(toggle);
+    expect(screen.getByRole("button", { name: "Switch to dark mode" })).toHaveTextContent("☀");
+    await user.click(screen.getByRole("button", { name: "Switch to dark mode" }));
     expect(document.documentElement.dataset.theme).toBe("dark");
   });
 
-  it("falls back to the CLI default model label", async () => {
-    vi.spyOn(api, "health").mockResolvedValue({ ok: true, agent: "pi", model: "" });
-    renderWithTheme(<AppShell>{null}</AppShell>);
+  it("falls back to the CLI default model label and shows offline without a server", async () => {
+    vi.spyOn(api, "health").mockResolvedValueOnce({ ok: true, agent: "pi", model: "" });
+    const { unmount } = renderWithTheme(<AppShell title={title}>{null}</AppShell>);
     expect(await screen.findByText("CLI default")).toBeInTheDocument();
+    unmount();
+    vi.spyOn(api, "health").mockRejectedValue(new Error("down"));
+    renderWithTheme(<AppShell title={title}>{null}</AppShell>);
+    expect(await screen.findByText("Not connected")).toBeInTheDocument();
   });
 
-  it("collapses and re-expands the control panel, remembering it", async () => {
+  it("hides and shows the sidebar from the header and with Ctrl+B, remembering it", async () => {
     const user = userEvent.setup();
-    renderWithTheme(<AppShell>{null}</AppShell>);
-    const panel = screen.getByRole("complementary", { name: "Control panel" });
-    await user.click(screen.getByRole("button", { name: "Hide control panel" }));
-    expect(panel).toHaveAttribute("inert");
+    renderWithTheme(<AppShell title={title}>{null}</AppShell>);
+    await user.click(screen.getByRole("button", { name: "Hide sidebar (Ctrl+B)" }));
+    expect(screen.queryByRole("complementary", { name: "Sidebar" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Show sidebar (Ctrl+B)" })).toHaveTextContent("▶");
     expect(JSON.parse(localStorage.getItem("deep-read:layout") ?? "{}")).toMatchObject({ leftCollapsed: true });
-    await user.click(screen.getByRole("button", { name: "Show control panel" }));
-    expect(panel).not.toHaveAttribute("inert");
+    await user.keyboard("{Control>}b{/Control}");
+    expect(screen.getByRole("complementary", { name: "Sidebar" })).toBeInTheDocument();
   });
 
-  it("resizes the control panel from its border", async () => {
+  it("resizes the sidebar from its border", async () => {
     const user = userEvent.setup();
-    renderWithTheme(<AppShell>{null}</AppShell>);
-    const grip = screen.getByRole("separator", { name: "Resize control panel" });
+    renderWithTheme(<AppShell title={title}>{null}</AppShell>);
+    const grip = screen.getByRole("separator", { name: "Drag to resize the sidebar" });
+    expect(grip).toHaveAttribute("aria-valuenow", "220");
     grip.focus();
     await user.keyboard("{ArrowRight}{ArrowRight}");
-    expect(grip).toHaveAttribute("aria-valuenow", "320");
-    expect(JSON.parse(localStorage.getItem("deep-read:layout") ?? "{}")).toMatchObject({ leftWidth: 320 });
+    expect(grip).toHaveAttribute("aria-valuenow", "252");
+    expect(JSON.parse(localStorage.getItem("deep-read:layout") ?? "{}")).toMatchObject({ leftWidth: 252 });
   });
 
-  it("docks side content on the right and re-opens a collapsed panel for new content", async () => {
+  it("hides the chat without unmounting it, and a new chat key shows it again", async () => {
     const user = userEvent.setup();
     const { rerender } = renderWithTheme(
-      <AppShell side={<p>answer one</p>} sideKey="one">
+      <AppShell title={title} chat={<p>answer one</p>} chatKey="1">
         <p>content</p>
       </AppShell>,
     );
-    const side = screen.getByRole("complementary", { name: "Assistant panel" });
-    expect(side).toHaveTextContent("answer one");
-    expect(screen.getByText("content")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Hide assistant panel" }));
-    expect(side).toHaveAttribute("inert");
-    // Collapsed content stays mounted, so a streaming answer keeps going.
-    expect(side).toHaveTextContent("answer one");
+    const chat = screen.getByRole("complementary", { name: "Chat" });
+    await user.click(screen.getByRole("button", { name: "Hide ▸" }));
+    expect(chat).not.toBeVisible();
+    // Hidden content stays mounted, so a streaming answer keeps going.
+    expect(chat).toHaveTextContent("answer one");
+    expect(screen.queryByRole("separator", { name: "Drag to resize the chat" })).toBeNull();
+    await user.keyboard("{Control>}j{/Control}");
+    expect(chat).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Chat" }));
+    expect(chat).not.toBeVisible();
 
     rerender(
       <ThemeProvider theme={theme}>
-        <AppShell side={<p>answer two</p>} sideKey="two">
+        <AppShell title={title} chat={<p>answer two</p>} chatKey="2">
           <p>content</p>
         </AppShell>
       </ThemeProvider>,
     );
-    expect(screen.getByRole("complementary", { name: "Assistant panel" })).not.toHaveAttribute("inert");
+    expect(screen.getByRole("complementary", { name: "Chat" })).toBeVisible();
   });
 
-  it("has no right column without side content", () => {
-    renderWithTheme(<AppShell>{null}</AppShell>);
-    expect(screen.queryByRole("complementary", { name: "Assistant panel" })).toBeNull();
-    expect(screen.queryByRole("separator", { name: "Resize assistant panel" })).toBeNull();
-  });
-
-  it("shows offline when the server does not answer", async () => {
-    vi.spyOn(api, "health").mockRejectedValue(new Error("down"));
-    renderWithTheme(<AppShell>{null}</AppShell>);
-    expect(await screen.findByText("Not connected")).toBeInTheDocument();
-    expect(screen.getByText("Offline")).toBeInTheDocument();
+  it("has no chat column or Chat button without chat content", () => {
+    renderWithTheme(<AppShell title={title}>{null}</AppShell>);
+    expect(screen.queryByRole("complementary", { name: "Chat" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Chat" })).toBeNull();
+    expect(screen.queryByRole("separator", { name: "Drag to resize the chat" })).toBeNull();
   });
 });

@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { t } from "../../I18n";
-import { api } from "../../lib/api";
+import { api, type AskBody } from "../../lib/api";
 import { noteMarkdown, stripWrappingFence, type Turn } from "../../lib/blocks";
-import type { PopupRequest } from "../document_view/types";
 
-type Args = { request: PopupRequest; document: string; passage: string };
+/** What the chat covers. A selection chat carries its passage and selected text, a document chat neither. */
+export type ChatScope = { kind: "document" } | { kind: "selection"; passage: string; selection: string; simplify?: boolean };
 
 type Phase = "idle" | "asking" | "merging";
 
-export function useAskPopup({ request, document, passage }: Args) {
+/** One chat thread: questions and streamed answers, then a rewrite of the passage or the whole document. */
+export function useChatThread(scope: ChatScope, document: string) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [pending, setPending] = useState<Turn | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -16,6 +17,11 @@ export function useAskPopup({ request, document, passage }: Args) {
   const [error, setError] = useState("");
   const [input, setInput] = useState("");
   const abortRef = useRef<AbortController | null>(null);
+
+  const body = (mode: "ask" | "simplify" | "merge", question: string, history: Turn[]): AskBody =>
+    scope.kind === "selection"
+      ? { mode, document, passage: scope.passage, selection: scope.selection, question, history }
+      : { mode, document, question, history };
 
   const run = async (mode: "ask" | "simplify" | "merge", question: string, history: Turn[]) => {
     abortRef.current?.abort();
@@ -29,7 +35,7 @@ export function useAskPopup({ request, document, passage }: Args) {
     else setPending({ question, answer: "" });
     try {
       const text = await api.ask(
-        { mode, document, passage, selection: request.selection.text, question, history },
+        body(mode, question, history),
         (partial) => {
           if (!current()) return;
           if (mode === "merge") setPreview(partial);
@@ -54,14 +60,14 @@ export function useAskPopup({ request, document, passage }: Args) {
   };
 
   useEffect(() => {
-    if (request.mode === "simplify") run("simplify", t.popup.simplifyQuestion, []);
+    if (scope.kind === "selection" && scope.simplify) run("simplify", t.chat.simplifyQuestion, []);
     return () => abortRef.current?.abort();
-    // Runs once per popup, the parent remounts the popup for a new selection.
+    // Runs once per thread, the parent remounts a selection thread for a new selection.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const submit = () => {
-    const question = input.trim();
+  const ask = (text: string) => {
+    const question = text.trim();
     if (!question || phase !== "idle") return;
     setInput("");
     run("ask", question, turns);
@@ -71,6 +77,7 @@ export function useAskPopup({ request, document, passage }: Args) {
     abortRef.current?.abort();
     abortRef.current = null;
     setPending(null);
+    if (phase === "merging") setPreview(null);
     setPhase("idle");
   };
 
@@ -79,10 +86,12 @@ export function useAskPopup({ request, document, passage }: Args) {
     pending,
     preview,
     phase,
+    busy: phase !== "idle",
     error,
     input,
     setInput,
-    submit,
+    submit: () => ask(input),
+    ask,
     stop,
     merge: () => run("merge", "", turns),
     discardPreview: () => setPreview(null),

@@ -35,6 +35,25 @@ deep-read stop
 
 You can also start a topic from the home page at http://127.0.0.1:4777.
 
+## Document templates
+
+Every generated document follows a predefined template from `templates/`, so documents of the same type share one title block, header table, numbered sections, tables and diagrams. Only the content differs.
+
+| Template | Sections |
+|---|---|
+| `explainer` | Why it matters, key concepts, how it works (flowchart), worked example, trade-offs, pitfalls, takeaways, further reading |
+| `system-design` | Context, goals, requirements, architecture diagram, components, data model (ER), key flows, interfaces, scaling, failure modes, security, observability, rollout, alternatives, risks, glossary |
+| `prd` | Problem, metrics, scope, user stories, user flow, functional and non-functional requirements, data schema (ER plus field tables), REST API design, error model, sequences, security, analytics, rollout, risks |
+| `manual` | Overview, prerequisites, quick start, procedures, configuration reference, troubleshooting, FAQ, glossary |
+
+```bash
+deep-read templates                              # list templates
+deep-read template prd > draft.md                # print a skeleton to fill in
+deep-read open draft.md --template prd           # refuses to open until the document matches the template
+```
+
+`open --template` reports missing, extra or reordered `##` sections, unfilled `{{placeholders}}` and leftover `<!-- guidance -->` comments. On the home page, pick the template next to the topic box. To add your own type or change the house style, add or edit a markdown file in `templates/` with `name` and `description` front matter. The server reads the folder on every request, and the skill picks the change up through `deep-read templates`.
+
 | Env var | Default | Purpose |
 |---|---|---|
 | `DEEPREAD_AGENT` | `claude` | `claude`, `pi` or `copilot` |
@@ -87,4 +106,4 @@ npm test             # vitest
 npm run typecheck
 ```
 
-Layout: `server/` holds the HTTP API, doc store, agent runner and prompts. `bin/` holds the CLI. `src/reader/` holds the document view, selection toolbar, ask popup and export menu. `src/components/` holds the markdown, mermaid and draw.io renderers. `src/lib/` holds block splitting and the exporters.
+Layout: `server/` holds the HTTP API, doc store, agent runner, prompts and template checker. `templates/` holds the document templates. `bin/` holds the CLI. `src/reader/` holds the document view, selection toolbar, ask popup and export menu. `src/components/` holds the markdown, mermaid and draw.io renderers. `src/lib/` holds block splitting and the exporters.

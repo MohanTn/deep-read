@@ -25,6 +25,7 @@ describe("DocumentView", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.spyOn(api, "health").mockResolvedValue({ ok: true, agent: "claude", model: "" });
     vi.spyOn(api, "listDocs").mockResolvedValue([{ id: "abc", title: "Networking", updatedAt: doc.updatedAt }]);
+    vi.spyOn(api, "listTemplates").mockResolvedValue([{ id: "prd", name: "Technical PRD", short: "PRD", description: "" }]);
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -38,7 +39,7 @@ describe("DocumentView", () => {
     expect(within(screen.getByRole("article")).getByRole("heading", { name: "Networking" })).toBeInTheDocument();
   });
 
-  it("opens the ask popup for selected text and merges the rewrite into that block", async () => {
+  it("opens a selection chat in the docked chat and merges the rewrite into that block", async () => {
     vi.spyOn(api, "getDoc").mockResolvedValue(doc);
     vi.spyOn(api, "ask").mockImplementation(async (body) => (body.mode === "merge" ? "TCP uses a **sliding window** (a credit system)." : "Credits."));
     const save = vi.spyOn(api, "saveDoc").mockImplementation(async (_id, markdown) => ({ ...doc, markdown, versions: [doc.markdown] }));
@@ -51,20 +52,54 @@ describe("DocumentView", () => {
     await act(() => vi.advanceTimersByTimeAsync(1));
 
     await user.click(screen.getByRole("button", { name: "Ask" }));
-    const side = screen.getByRole("complementary", { name: "Assistant panel" });
-    expect(within(side).getByRole("dialog", { name: "Ask about the selection" })).toBeInTheDocument();
+    const chat = screen.getByRole("complementary", { name: "Chat" });
+    const tab = within(chat).getByRole("tab", { name: "Networking · TCP uses a sliding…" });
+    expect(tab).toHaveAttribute("aria-selected", "true");
+    const panel = within(chat).getAllByRole("tabpanel").find((p) => !p.hidden)!;
+    expect(panel).toHaveTextContent("Scope: selection in Networking");
     expect(within(screen.getByRole("main")).getByText("UDP does not.")).toBeVisible();
-    await user.type(screen.getByLabelText("Your question"), "What window?{Enter}");
+    await user.type(within(panel).getByLabelText("Your question"), "What window?{Enter}");
     await screen.findByText("Credits.");
-    await user.click(screen.getByRole("button", { name: "Merge into document" }));
+    await user.click(within(panel).getByRole("button", { name: "Merge into passage" }));
     await user.click(await screen.findByRole("button", { name: "Accept rewrite" }));
 
     expect(save).toHaveBeenCalledWith(
       "abc",
       "# Networking\n\nTCP uses a **sliding window** (a credit system).\n\nUDP does not.\n",
     );
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    // The selection chat closes and the chat falls back to the whole document.
+    expect(within(chat).getAllByRole("tab")).toHaveLength(1);
+    expect(within(chat).getByRole("tab", { name: "Whole document" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
+  });
+
+  it("highlights exactly the selected text while its chat is open", async () => {
+    const registry = new Map<string, { ranges: Range[] }>();
+    vi.stubGlobal("CSS", { highlights: registry });
+    vi.stubGlobal("Highlight", class {
+      ranges: Range[];
+      constructor(...ranges: Range[]) {
+        this.ranges = ranges;
+      }
+    });
+    vi.spyOn(api, "getDoc").mockResolvedValue(doc);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderWithTheme(<DocumentView docId="abc" />);
+
+    const para = await screen.findByText("TCP uses a sliding window.");
+    const range = document.createRange();
+    range.setStart(para.firstChild!, 4);
+    range.setEnd(para.firstChild!, 25);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    fireEvent.mouseUp(para);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    await user.click(screen.getByRole("button", { name: "Ask" }));
+    expect(registry.get("dr-selection")?.ranges[0].toString()).toBe("uses a sliding window");
+
+    await user.click(screen.getByRole("button", { name: "Close this chat, back to the whole document" }));
+    expect(registry.has("dr-selection")).toBe(false);
+    vi.unstubAllGlobals();
   });
 
   it("collapses and expands sections from the heading, the outline and collapse all", async () => {
@@ -94,19 +129,22 @@ describe("DocumentView", () => {
     expect(screen.getByText("UDP does not.")).toBeInTheDocument();
   });
 
-  it("shows the file path and applies accepted deep research", async () => {
-    vi.spyOn(api, "getDoc").mockResolvedValue({ ...doc, filePath: "/tmp/networking.md" });
+  it("shows the title, file path and template in the header and applies accepted deep research", async () => {
+    vi.spyOn(api, "getDoc").mockResolvedValue({ ...doc, filePath: "/tmp/networking.md", template: "prd" });
     const researched = "# Networking\n\nTCP uses a sliding window [[1]](https://a.example).\n\n## References\n\n1. [A](https://a.example)\n";
     vi.spyOn(api, "ask").mockResolvedValue(`<document>\n${researched}</document>\n<changes>\n- Cited TCP\n</changes>`);
     const save = vi.spyOn(api, "saveDoc").mockImplementation(async (_id, markdown) => ({ ...doc, markdown, versions: [doc.markdown] }));
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderWithTheme(<DocumentView docId="abc" />);
 
-    expect(await screen.findByText("/tmp/networking.md")).toBeInTheDocument();
+    const header = screen.getByRole("banner");
+    expect(await within(header).findByTitle("/tmp/networking.md")).toHaveTextContent("Networking");
+    expect(await within(header).findByText("Technical PRD")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Deep research" }));
-    await user.click(await screen.findByRole("button", { name: "Accept corrections" }));
+    expect(await screen.findByText(/Deep research finished\./)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Accept" }));
     expect(save).toHaveBeenCalledWith("abc", researched, []);
-    expect(screen.queryByRole("dialog", { name: "Deep research" })).toBeNull();
+    expect(screen.queryByText(/Deep research finished\./)).toBeNull();
     expect(within(screen.getByRole("article")).getByRole("heading", { name: "References" })).toBeInTheDocument();
   });
 
@@ -134,13 +172,14 @@ describe("DocumentView", () => {
     await user.click(screen.getByRole("button", { name: "Fact-check" }));
 
     expect(ask.mock.calls[0][0]).toEqual({ mode: "research", document: doc.markdown, passage: "UDP does not." });
-    await user.click(await screen.findByRole("button", { name: "Accept corrections" }));
+    expect(await screen.findByText(/Fact-check finished\./)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Accept" }));
     expect(save).toHaveBeenCalledWith(
       "abc",
       "# Networking\n\nTCP uses a sliding window.\n\nUDP does not retransmit lost packets [[1]](https://b.example/udp).\n\n## References\n\n1. [RFC 768](https://b.example/udp), IETF\n",
       claims,
     );
-    expect(screen.getByLabelText("Claim verdicts")).toHaveTextContent("Supported 1");
+    expect(screen.getByLabelText("Research")).toHaveTextContent("Supported1");
   });
 
   it("highlights claim verdicts, opens evidence on click and previews citations on hover", async () => {
@@ -170,7 +209,7 @@ describe("DocumentView", () => {
     await waitFor(() => expect(registry.has("dr-contradicted")).toBe(true));
     expect((registry.get("dr-contradicted") as FakeHighlight).ranges[0].toString()).toBe("TCP uses a sliding window");
     expect((registry.get("dr-supported") as FakeHighlight).ranges).toHaveLength(0);
-    expect(screen.getByLabelText("Claim verdicts")).toHaveTextContent("Corrected 1");
+    expect(screen.getByLabelText("Research")).toHaveTextContent("Corrected1");
 
     fireEvent.mouseOver(link);
     const hover = screen.getByRole("dialog", { name: "Evidence" });

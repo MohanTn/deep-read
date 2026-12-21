@@ -9,7 +9,6 @@ import { BlockWrapper, SectionToggle } from "./styledComponents";
 
 type Props = {
   block: Block;
-  active?: boolean;
   /** Set on headings that own a section, renders a collapse toggle. */
   collapsible?: boolean;
   collapsed?: boolean;
@@ -35,10 +34,10 @@ function BlockBody({ block }: { block: Block }) {
   return <div onClick={openExternal} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
-function MarkdownBlock({ block, active, collapsible, collapsed = false, onToggle }: Props) {
+function MarkdownBlock({ block, collapsible, collapsed = false, onToggle }: Props) {
   const heading = collapsible && block.token.type === "heading" ? (block.token as Tokens.Heading) : null;
   return (
-    <BlockWrapper data-block-index={block.index} $active={active} $collapsible={!!heading}>
+    <BlockWrapper data-block-index={block.index} $fold={!!heading} $depth={heading?.depth}>
       {heading && (
         <SectionToggle
           type="button"

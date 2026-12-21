@@ -1,13 +1,50 @@
 ---
 name: deep-read
-description: Open a long explanation in the Deep Read browser reader instead of dumping it in the terminal. Use when the user asks to learn, understand, or be taught a large topic, asks for a "deep read", or says they want to read an explanation in the browser.
+description: Write a long document from a predefined template (explainer, system design, technical PRD with data schema and REST API, or manual) and open it in the Deep Read browser reader instead of dumping it in the terminal. Use when the user asks to learn or be taught a large topic, asks for a "deep read", a system or architecture design, a PRD, an API or schema design, a manual, guide or runbook, or wants to read a long explanation in the browser.
 ---
 
 # Deep Read
 
-The user reads long explanations in a local browser app where they can select any sentence, ask about it, and merge the answer back into the document. Do not print the full explanation in the terminal.
+The user reads long documents in a local browser app where they can select any sentence, ask about it, and merge the answer back into the document. Every document comes from a predefined template, so documents of the same type look identical apart from their content. Do not print the document in the terminal.
 
-1. Write a well structured markdown explanation of the topic: a one paragraph overview first, then `##` sections with short paragraphs (3 to 5 sentences). Add a ` ```mermaid ` block where a diagram clarifies. draw.io XML goes in a ` ```drawio ` block.
-2. Save it to a temp file, for example `$TMPDIR/deep-read-<slug>.md`.
-3. Run `deep-read open <file> --title "<Title>"`. If `deep-read` is not on PATH, run `node <deep-read repo folder>/bin/deep-read.mjs open <file> --title "<Title>"`.
-4. Reply with one line: the URL the command printed, plus a two sentence summary of what the document covers.
+If `deep-read` is not on PATH, use `node <deep-read repo folder>/bin/deep-read.mjs` in its place below.
+
+## 1. Pick the template
+
+| Template id | Use for |
+|---|---|
+| `explainer` | General knowledge, concepts, "how does X work", learning a topic. The default when nothing else fits. |
+| `system-design` | Architecture of a new system or a major change: components, data flow, scaling, failure modes. |
+| `prd` | Technical product requirements: user stories, acceptance criteria, detailed data schema, RESTful API design, error model. |
+| `manual` | User manual, how-to guide, runbook or onboarding guide: prerequisites, numbered procedures, troubleshooting. |
+
+Run `deep-read templates` to see the current list, the user may have added more.
+
+## 2. Fill it in
+
+Run `deep-read template <id>` and use its output as the skeleton. Follow it exactly:
+
+- Keep the title line, the header table and the summary quote, and replace every `{{placeholder}}` with real content.
+- Keep every `##` heading with the same number and wording, in the same order. Do not add, rename, merge or drop `##` sections. Put extra detail in `###` subsections inside the closest section.
+- Keep every table with its exact columns and add as many rows as the content needs. Keep every diagram and its diagram type (` ```mermaid ` blocks), and replace its labels with real ones. draw.io XML goes in a ` ```drawio ` block.
+- Follow each `<!-- guidance -->` comment, then delete it.
+- If a section does not apply, keep its heading and write one line saying why.
+- Write short paragraphs (3 to 5 sentences).
+
+## 3. Open it (new documents)
+
+1. Save it to a temp file, for example `$TMPDIR/deep-read-<slug>.md`.
+2. Run `deep-read open <file> --title "<Title>" --template <id>`. The command checks the document against the template first. If it lists problems, fix each one in the file and run it again.
+3. Reply with one line: the URL the command printed, the template used, and a two sentence summary of what the document covers.
+
+## 4. Change an existing document
+
+When the user asks for a small change, a rewrite of one section, or a rename in a document that already exists, edit the existing file in place. Never regenerate the whole document and never write it out again from scratch, unless the user explicitly asks for a full rewrite.
+
+1. Find the file. Use the path from the earlier `deep-read open` step, or ask which document if it is unclear.
+2. Read only the part you need, then change it with a targeted replacement (the Edit tool, an exact old text and new text). One replacement per place, and each old text must match exactly once.
+3. Leave every other line byte for byte as it was. Keep the template headings, table columns and diagrams as they are unless the user asked to change them.
+4. If the change makes another section out of date, tell the user which one. Do not edit it unasked.
+5. Run `deep-read open <file> --title "<Title>" --template <id>` again so the browser shows the new text. Fix any problems it lists, then reply with one line: the URL and what changed.
+
+In the browser, readers select text and use Edit. That path splices the change in on the server, so no text outside the target can move.

@@ -1,141 +1,167 @@
 import type { ReactNode } from "react";
 import { t } from "../../I18n";
+import { navigate } from "../../useHashRoute";
 import { useThemeMode } from "../../useThemeMode";
-import Icon from "../icon/page";
-import {
-  AgentBadge, Brand, BrandRow, InfoList, Logo, Main, Panel, PanelHeading, PanelSection, PanelText, Pill, RecentLink, RecentList,
-  RecentTitle, Shell, SidePanel, Spacer, Switch,
-} from "./styledComponents";
 import ResizeHandle from "../resize_handle/page";
+import {
+  Brand, Button, ChatColumn, ChatHead, Count, EmptyText, Handle, Header, HeaderLeft, InfoList, Item, ItemList, ItemMeta, ItemName,
+  LinkButton, Logo, Main, SectionBody, SectionHeader, SectionTitle, Shell, SideSection, Sidebar, Spacer,
+} from "./styledComponents";
 import { useAppShell } from "./useAppShell";
 import { LEFT, RIGHT, usePanelLayout } from "./usePanelLayout";
 
 type Props = {
-  /** Highlights the open document in the recent list. */
+  /** Highlights the open document in the Documents list. */
   currentDocId?: string;
-  /** Page-specific panel sections, shown below the recent list (the outline can be long). */
+  /** Header content after the New button, such as the document title and its template chip. */
+  title: ReactNode;
+  /** Header buttons right of the spacer, before the Chat and theme toggles. */
+  actions?: ReactNode;
+  /** Marks New… as the current page, on the home page. */
+  newActive?: boolean;
+  /** Page-specific sidebar sections, between Documents and Agent. */
   tools?: ReactNode;
-  /** Docked right panel content (Ask, Simplify, Deep research). No right column when absent. */
-  side?: ReactNode;
-  /** Identifies what the right panel shows, so a new run re-opens a collapsed panel. */
-  sideKey?: string;
+  /** Docked chat content (tabs and threads). No chat column and no Chat toggle when absent. */
+  chat?: ReactNode;
+  /** A new key shows a hidden chat again, so a new Ask always shows its answer. */
+  chatKey?: string;
   children: ReactNode;
 };
 
-export default function AppShell({ currentDocId, tools, side, sideKey, children }: Props) {
+/** Header margin plus the gap, taken off the sidebar width so the title starts where the page starts. */
+const HEADER_INSET = 8;
+
+export default function AppShell({ currentDocId, title, actions, newActive, tools, chat, chatKey, children }: Props) {
   const shell = useAppShell(currentDocId);
   const theme = useThemeMode();
-  const layout = usePanelLayout(side ? sideKey ?? "side" : undefined);
+  const { left, right } = usePanelLayout(chat ? chatKey ?? "chat" : undefined);
   const health = shell.health;
-  const { left, right } = layout;
+  const showChat = !!chat && !right.collapsed;
   const columns = [
     `${left.collapsed ? 0 : left.width}px`,
-    "10px",
+    left.collapsed ? "0px" : "4px",
     "minmax(0, 1fr)",
-    ...(side ? ["10px", `${right.collapsed ? 0 : right.width}px`] : []),
+    showChat ? "4px" : "0px",
+    `${showChat ? right.width : 0}px`,
   ].join(" ");
 
   return (
     <Shell $columns={columns}>
-      <Panel aria-label={t.panel.label} inert={left.collapsed}>
-        <BrandRow>
+      <Header>
+        <HeaderLeft $width={left.collapsed ? 0 : left.width - HEADER_INSET}>
+          <Button
+            $size="glyph"
+            onClick={left.toggle}
+            title={left.collapsed ? t.header.showSidebar : t.header.hideSidebar}
+            aria-label={left.collapsed ? t.header.showSidebar : t.header.hideSidebar}
+            aria-expanded={!left.collapsed}
+          >
+            {left.collapsed ? "▶" : "◀"}
+          </Button>
           <Brand href="#/">
-            <Logo>
-              <Icon name="bookOpen" size={18} />
-            </Logo>
+            <Logo aria-hidden="true">{t.logo}</Logo>
             {t.appName}
           </Brand>
-          {health?.version && (
-            <Pill>
-              {t.panel.version}
-              {health.version}
-            </Pill>
-          )}
-          <Spacer />
-          <Switch
-            type="button"
-            role="switch"
-            aria-checked={theme.mode === "dark"}
-            aria-label={t.panel.darkMode}
-            title={t.panel.darkMode}
-            onClick={theme.toggle}
-          />
-        </BrandRow>
-        <PanelSection>
-          <PanelHeading>
-            <Icon name="bot" />
-            {t.panel.agentHeading}
-            <Spacer />
-            <Pill $tone={health ? "success" : "muted"}>{health ? t.panel.active : t.panel.offline}</Pill>
-          </PanelHeading>
-          {health ? (
-            <InfoList>
-              <dt>{t.panel.agent}</dt>
-              <dd>
-                <AgentBadge aria-hidden="true">{t.panel.agentBadge}</AgentBadge>
-                {health.agent}
-              </dd>
-              <dt>{t.panel.model}</dt>
-              <dd>{health.model || t.panel.defaultModel}</dd>
-            </InfoList>
-          ) : (
-            <PanelText>{t.panel.unknown}</PanelText>
-          )}
-        </PanelSection>
-        {tools}
-        <PanelSection>
-          <PanelHeading>
-            <Icon name="folder" />
-            {t.panel.recent}
-          </PanelHeading>
-          {shell.recent.length === 0 ? (
-            <PanelText>{t.panel.noRecent}</PanelText>
-          ) : (
-            <RecentList>
-              {shell.recent.map((d) => (
-                <li key={d.id}>
-                  <RecentLink
-                    href={`#/doc/${d.id}`}
-                    title={d.title}
-                    aria-current={d.id === currentDocId ? "page" : undefined}
-                  >
-                    <Icon name="file" size={15} />
-                    <RecentTitle>{d.title}</RecentTitle>
-                  </RecentLink>
-                </li>
-              ))}
-            </RecentList>
-          )}
-        </PanelSection>
-      </Panel>
-      <ResizeHandle
-        side="left"
-        width={left.width}
-        min={LEFT.min}
-        max={LEFT.max}
-        collapsed={left.collapsed}
-        resizeLabel={t.layout.resizeLeft}
-        toggleLabel={left.collapsed ? t.layout.expandLeft : t.layout.collapseLeft}
-        onResize={left.resize}
-        onToggle={left.toggle}
-      />
-      <Main>{children}</Main>
-      {side && (
+        </HeaderLeft>
+        <Button $active={newActive} onClick={() => navigate({ name: "home" })} title={t.header.newDocTitle}>
+          {t.header.newDoc}
+        </Button>
+        {title}
+        <Spacer />
+        {actions}
+        {chat && (
+          <Button $size="small" $active={!right.collapsed} onClick={right.toggle} title={right.collapsed ? t.header.showChat : t.header.hideChat}>
+            {t.header.chat}
+          </Button>
+        )}
+        <Button
+          $size="glyph"
+          onClick={theme.toggle}
+          title={theme.mode === "dark" ? t.header.toLight : t.header.toDark}
+          aria-label={theme.mode === "dark" ? t.header.toLight : t.header.toDark}
+        >
+          {theme.mode === "dark" ? "☾" : "☀"}
+        </Button>
+      </Header>
+
+      {!left.collapsed && (
         <>
-          <ResizeHandle
-            side="right"
-            width={right.width}
-            min={RIGHT.min}
-            max={RIGHT.max}
-            collapsed={right.collapsed}
-            resizeLabel={t.layout.resizeRight}
-            toggleLabel={right.collapsed ? t.layout.expandRight : t.layout.collapseRight}
-            onResize={right.resize}
-            onToggle={right.toggle}
-          />
-          <SidePanel aria-label={t.layout.sideLabel} inert={right.collapsed}>
-            {side}
-          </SidePanel>
+          <Sidebar aria-label={t.panel.label}>
+            <SideSection>
+              <SectionHeader>
+                <SectionTitle>{t.panel.documents}</SectionTitle>
+                <Count>{shell.total}</Count>
+              </SectionHeader>
+              <SectionBody>
+                {shell.recent.length === 0 ? (
+                  <EmptyText>{t.panel.noDocs}</EmptyText>
+                ) : (
+                  <ItemList>
+                    {shell.recent.map((d) => {
+                      const selected = d.id === currentDocId;
+                      return (
+                        <li key={d.id}>
+                          <Item href={`#/doc/${d.id}`} title={d.title} $selected={selected} aria-current={selected ? "page" : undefined}>
+                            <ItemName>{d.title}</ItemName>
+                            {d.tag && <ItemMeta $selected={selected}>{d.tag}</ItemMeta>}
+                          </Item>
+                        </li>
+                      );
+                    })}
+                  </ItemList>
+                )}
+              </SectionBody>
+            </SideSection>
+            {tools}
+            <SideSection>
+              <SectionHeader>
+                <SectionTitle>{t.panel.agentHeading}</SectionTitle>
+              </SectionHeader>
+              <SectionBody>
+                {health ? (
+                  <InfoList>
+                    <dt>{t.panel.agent}</dt>
+                    <dd>{health.agent}</dd>
+                    <dt>{t.panel.model}</dt>
+                    <dd>{health.model || t.panel.defaultModel}</dd>
+                    {health.version && (
+                      <>
+                        <dt>{t.panel.version}</dt>
+                        <dd>{health.version}</dd>
+                      </>
+                    )}
+                  </InfoList>
+                ) : (
+                  <EmptyText>{t.panel.offline}</EmptyText>
+                )}
+              </SectionBody>
+            </SideSection>
+          </Sidebar>
+          <Handle $column={2}>
+            <ResizeHandle side="left" width={left.width} min={LEFT.min} max={left.max} label={t.layout.resizeLeft} onResize={left.resize} onToggle={left.toggle} />
+          </Handle>
+        </>
+      )}
+
+      <Main>{children}</Main>
+
+      {chat && (
+        <>
+          {showChat && (
+            <Handle $column={4}>
+              <ResizeHandle side="right" width={right.width} min={RIGHT.min} max={right.max} label={t.layout.resizeRight} onResize={right.resize} onToggle={right.toggle} />
+            </Handle>
+          )}
+          {/* Hidden, not unmounted, so an answer that is still streaming keeps going. */}
+          <ChatColumn aria-label={t.chat.label} hidden={!showChat}>
+            <ChatHead>
+              {t.chat.label}
+              <LinkButton onClick={right.toggle} title={t.header.hideChat}>
+                {t.chat.hide}
+              </LinkButton>
+            </ChatHead>
+            {chat}
+          </ChatColumn>
         </>
       )}
     </Shell>

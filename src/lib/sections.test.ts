@@ -1,10 +1,17 @@
 import { splitBlocks } from "./blocks";
-import { ancestorKeys, collapsibleKeys, headingsOf, hiddenBlocks } from "./sections";
+import { ancestorKeys, collapsibleKeys, headingsOf, hiddenBlocks, titleOf } from "./sections";
 
 const md = ["# Title", "intro", "## A", "a1", "### A.1", "a11", "## B", "b1"].join("\n\n");
 const heads = headingsOf(splitBlocks(md));
 
 describe("sections", () => {
+  it("treats a single top-level heading as the title, not a section", () => {
+    const titled = headingsOf(splitBlocks("# Title\n\n## A\n\na\n\n## B\n\nb"));
+    expect(titleOf(titled)?.text).toBe("Title");
+    expect(titleOf(headingsOf(splitBlocks("## A\n\na\n\n## B\n\nb")))).toBeUndefined();
+    expect(collapsibleKeys(titled)).toEqual(["## A", "## B"]);
+  });
+
   it("finds headings and where each section ends", () => {
     expect(heads.map((h) => [h.text, h.depth, h.index, h.end])).toEqual([
       ["Title", 1, 0, 7],

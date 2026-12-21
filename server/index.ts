@@ -4,9 +4,12 @@ import { homedir } from "node:os";
 import { dirname, extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createAgentRunner, resolveAgent, type RunAgent } from "./agent.ts";
+import { randomUUID } from "node:crypto";
 import { createDocStore, toClaims, type Doc, type DocStore } from "./docStore.ts";
+import { createEditService, EditError, type EditEvent, type EditService } from "./edits.ts";
 import { buildPrompt, type AskRequest } from "./prompts.ts";
 import { isLoopback, resolveSavePath } from "./saveAs.ts";
+import { loadTemplate, loadTemplates, TEMPLATES_DIR } from "./templates.ts";
 
 type Deps = {
   store: DocStore;
@@ -18,6 +21,12 @@ type Deps = {
   homeDir?: string;
   /** App version shown in the UI. */
   version?: string;
+  /** Folder of document templates, templates/ in the repo by default. */
+  templatesDir?: string;
+  /** Serves the surgical edit API. On unless DEEPREAD_SURGICAL_EDITS turns it off. */
+  surgicalEdits?: boolean;
+  /** Receives local audit and telemetry events for edits. */
+  onEditEvent?: (event: EditEvent) => void;
 };
 
 const MODES = ["ask", "simplify", "merge", "start", "research"] as const;
@@ -69,10 +78,13 @@ async function serveStatic(res: ServerResponse, staticDir: string, pathname: str
   }
 }
 
-async function handleAsk(req: IncomingMessage, res: ServerResponse, runAgent: RunAgent) {
+async function handleAsk(req: IncomingMessage, res: ServerResponse, runAgent: RunAgent, templatesDir: string) {
   const body = await readJson(req);
   const mode = str(body.mode);
   if (!isMode(mode)) return sendJson(res, 400, { error: "invalid mode" });
+  const templateId = str(body.template);
+  const template = templateId ? await loadTemplate(templateId, templatesDir) : undefined;
+  if (templateId && !template) return sendJson(res, 400, { error: `unknown template: ${templateId}` });
   const web = mode === "research";
   const askReq: AskRequest = {
     mode,
@@ -81,6 +93,7 @@ async function handleAsk(req: IncomingMessage, res: ServerResponse, runAgent: Ru
     selection: str(body.selection),
     question: str(body.question),
     history: Array.isArray(body.history) ? (body.history as AskRequest["history"]) : [],
+    template: template?.body,
   };
   const controller = new AbortController();
   res.on("close", () => controller.abort());
@@ -114,14 +127,46 @@ async function handleSaveAs(req: IncomingMessage, res: ServerResponse, store: Do
   return sendJson(res, 200, saved && { ...saved, storePath: store.pathOf(id) });
 }
 
-export function createApp({ store, runAgent, staticDir, agentName, modelName = "", homeDir = homedir(), version = "" }: Deps) {
+/** Routes of the surgical edit API. Errors use the PRD error model, `{ error: { code, message, details, requestId } }`. */
+async function handleEdits(req: IncomingMessage, res: ServerResponse, edits: EditService, match: RegExpMatchArray): Promise<void> {
+  const [, docId, resource, editId, applications] = match;
+  const method = req.method ?? "GET";
+  const requestId = `req_${randomUUID().slice(0, 8)}`;
+  try {
+    const body = async () => {
+      try {
+        return await readJson(req);
+      } catch {
+        throw new EditError("VALIDATION_FAILED", "Request body is not valid JSON");
+      }
+    };
+    if (resource === "blocks" && method === "GET" && !editId) return sendJson(res, 200, await edits.blocks(docId));
+    if (resource === "edits" && method === "POST" && !editId) return sendJson(res, 200, await edits.propose(docId, await body()));
+    if (resource === "edits" && method === "POST" && editId && applications) return sendJson(res, 200, await edits.apply(docId, editId));
+    if (resource === "edits" && method === "DELETE" && editId && !applications) return sendJson(res, 200, edits.discard(docId, editId));
+    if (resource === "reversions" && method === "POST" && !editId) return sendJson(res, 200, await edits.revert(docId, (await body()).editId));
+    return sendJson(res, 405, { error: { code: "VALIDATION_FAILED", message: "method not allowed", details: [], requestId } });
+  } catch (err) {
+    if (!(err instanceof EditError)) throw err;
+    res.writeHead(err.status, err.code === "RATE_LIMITED" ? { "content-type": "application/json", "retry-after": "5" } : { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: { code: err.code, message: err.message, details: err.details.map((issue) => ({ issue })), requestId } }));
+  }
+}
+
+export function createApp({
+  store, runAgent, staticDir, agentName, modelName = "", homeDir = homedir(), version = "", templatesDir = TEMPLATES_DIR,
+  surgicalEdits = true, onEditEvent,
+}: Deps) {
   const withPath = (doc: Doc) => ({ ...doc, storePath: store.pathOf(doc.id) });
+  const edits = createEditService({ store, runAgent, onEvent: onEditEvent });
   return createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname;
     const method = req.method ?? "GET";
     const docMatch = path.match(/^\/api\/docs\/([\w-]+)(\/undo|\/save-as)?$/);
+    const editMatch = surgicalEdits ? path.match(/^\/api\/docs\/([\w-]+)\/(blocks|edits|reversions)(?:\/([\w-]+)(\/applications)?)?$/) : null;
     try {
+      if (editMatch) return await handleEdits(req, res, edits, editMatch);
       if (path === "/api/health") {
         return sendJson(res, 200, {
           ok: true,
@@ -131,13 +176,17 @@ export function createApp({ store, runAgent, staticDir, agentName, modelName = "
           pid: process.pid,
         });
       }
-      if (path === "/api/ask" && method === "POST") return await handleAsk(req, res, runAgent);
+      if (path === "/api/ask" && method === "POST") return await handleAsk(req, res, runAgent, templatesDir);
+      if (path === "/api/templates" && method === "GET") {
+        const templates = await loadTemplates(templatesDir);
+        return sendJson(res, 200, templates.map(({ id, name, short, description }) => ({ id, name, short, description })));
+      }
       if (path === "/api/docs" && method === "GET") return sendJson(res, 200, await store.list());
       if (path === "/api/docs" && method === "POST") {
         const body = await readJson(req);
         const markdown = str(body.markdown);
         if (!markdown) return sendJson(res, 400, { error: "markdown is required" });
-        return sendJson(res, 201, withPath(await store.create(markdown, str(body.title), str(body.filePath))));
+        return sendJson(res, 201, withPath(await store.create(markdown, str(body.title), str(body.filePath), str(body.template))));
       }
       if (docMatch) {
         const [, id, action] = docMatch;
@@ -182,6 +231,8 @@ export async function startServer() {
     agentName,
     modelName: model,
     version: await readVersion(),
+    surgicalEdits: !["0", "false", "off"].includes((process.env.DEEPREAD_SURGICAL_EDITS ?? "").toLowerCase()),
+    onEditEvent: (event) => console.log(JSON.stringify(event)),
   });
   const host = process.env.DEEPREAD_HOST ?? "127.0.0.1";
   app.listen(port, host, () => {

@@ -1,11 +1,19 @@
 import styled from "styled-components";
 
 export const Figure = styled.figure`
-  margin: ${({ theme }) => theme.space(4)} 0;
+  margin: 0;
+  overflow: visible;
   text-align: center;
   svg {
+    display: block;
     max-width: 100%;
     height: auto;
+    margin: 0 auto;
+  }
+  .nodeLabel,
+  .edgeLabel {
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 `;
 
@@ -21,18 +29,25 @@ export const FullSvg = styled.div`
 `;
 
 export const ErrorText = styled.p`
-  color: ${({ theme }) => theme.colors.danger};
+  margin: 0 0 8px;
+  padding: 12px;
+  color: ${({ theme }) => theme.colors.bad};
+  background: ${({ theme }) => theme.colors.insetBg};
+  border: 1px solid ${({ theme }) => theme.colors.borderSoft};
   font-family: ${({ theme }) => theme.fonts.ui};
-  font-size: 13px;
+  font-size: 12px;
+  white-space: pre-wrap;
   text-align: left;
 `;
 
 export const Source = styled.pre`
+  margin: 0;
+  padding: 12px;
+  overflow-x: auto;
   text-align: left;
-  background: ${({ theme }) => theme.colors.codeBackground};
-  padding: ${({ theme }) => theme.space(3)};
+  background: ${({ theme }) => theme.colors.insetBg};
+  border: 1px solid ${({ theme }) => theme.colors.borderSoft};
   border-radius: ${({ theme }) => theme.radius};
   font-family: ${({ theme }) => theme.fonts.mono};
   font-size: 13px;
-  overflow-x: auto;
 `;

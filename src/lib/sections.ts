@@ -37,11 +37,17 @@ export function hiddenBlocks(headings: Heading[], collapsed: ReadonlySet<string>
   return hidden;
 }
 
+/** The document title: the only heading at the top level, such as a single `#` line. It is not a foldable section. */
+export function titleOf(headings: Heading[]): Heading | undefined {
+  const top = Math.min(...headings.map((h) => h.depth));
+  const atTop = headings.filter((h) => h.depth === top);
+  return atTop.length === 1 ? atTop[0] : undefined;
+}
+
 /** Headings a "collapse all" folds: every section with content below the top level title. */
 export function collapsibleKeys(headings: Heading[]): string[] {
-  const top = Math.min(...headings.map((h) => h.depth));
-  const titleOnly = headings.filter((h) => h.depth === top).length === 1;
-  return headings.filter((h) => h.end > h.index && !(titleOnly && h.depth === top)).map((h) => h.key);
+  const title = titleOf(headings);
+  return headings.filter((h) => h.end > h.index && h !== title).map((h) => h.key);
 }
 
 /** Keys of the headings whose sections contain `index`, so they can be expanded to reveal it. */

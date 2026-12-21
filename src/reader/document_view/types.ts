@@ -3,9 +3,10 @@ export type SelectionInfo = {
   /** First and last top-level block index the selection touches. */
   start: number;
   end: number;
-  /** Page coordinates for the floating toolbar. */
+  /** Start of the selection's first line, in the scrolling page column, where the floating toolbar sits. */
   top: number;
   left: number;
 };
 
-export type PopupRequest = { mode: "ask" | "simplify"; selection: SelectionInfo };
+/** `range` is the exact selected text, kept highlighted while its chat is open. */
+export type PopupRequest = { mode: "ask" | "simplify"; selection: SelectionInfo; range?: Range };

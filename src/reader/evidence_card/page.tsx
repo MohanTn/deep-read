@@ -1,6 +1,6 @@
 import { t } from "../../I18n";
 import type { Verdict as VerdictName } from "../../lib/api";
-import { CloseButton, Card, CiteNumber, Note, Quote, Site, SourceTitle, Spacer, TopRow, Verdict } from "./styledComponents";
+import { Card, CiteNumber, CloseButton, Note, Quote, Source, SourceTitle, Spacer, TopRow, Verdict } from "./styledComponents";
 
 export type Evidence = {
   /** Set for a clicked claim. */
@@ -31,7 +31,7 @@ const hostOf = (url: string) => {
   }
 };
 
-/** Popover with the source behind a citation or the verdict and quote behind a claim. */
+/** Popover with the verdict, the quote and the source behind a claim or a citation. */
 export default function EvidenceCard({ evidence, top, left, onClose, onMouseEnter, onMouseLeave }: Props) {
   const { verdict, note, quote, number, title, url, site } = evidence;
   return (
@@ -44,18 +44,19 @@ export default function EvidenceCard({ evidence, top, left, onClose, onMouseEnte
           ×
         </CloseButton>
       </TopRow>
+      {quote && <Quote>{quote}</Quote>}
+      {note && <Note>{note}</Note>}
       {url ? (
-        <>
+        <Source>
           <SourceTitle href={url} target="_blank" rel="noopener noreferrer" title={t.evidence.openSource}>
             {title ?? url}
           </SourceTitle>
-          <Site>{site || hostOf(url)}</Site>
-        </>
+          {" · "}
+          {site || hostOf(url)}
+        </Source>
       ) : (
         verdict && <Note>{t.evidence.noSource}</Note>
       )}
-      {quote && <Quote>{quote}</Quote>}
-      {note && <Note>{note}</Note>}
     </Card>
   );
 }

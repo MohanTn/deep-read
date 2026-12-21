@@ -14,7 +14,7 @@ describe("TextSettings", () => {
   it("renders zoom controls at 100%", () => {
     renderWithTheme(<Harness />);
     expect(screen.getByRole("button", { name: "Reset text size" })).toHaveTextContent("100%");
-    expect(screen.getByRole("combobox", { name: "Text font" })).toHaveValue("body");
+    expect(screen.getByRole("combobox", { name: "Text font" })).toHaveValue("ui");
   });
 
   it("zooms in, out and resets", async () => {
@@ -33,9 +33,17 @@ describe("TextSettings", () => {
   it("changes and persists the font", async () => {
     const user = userEvent.setup();
     renderWithTheme(<Harness />);
-    await user.selectOptions(screen.getByRole("combobox", { name: "Text font" }), "Sans-serif");
-    expect(screen.getByRole("combobox", { name: "Text font" })).toHaveValue("ui");
-    expect(JSON.parse(localStorage.getItem("deep-read:text") ?? "{}")).toEqual({ scale: 1, font: "ui" });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Text font" }), "Serif");
+    expect(screen.getByRole("combobox", { name: "Text font" })).toHaveValue("body");
+    expect(JSON.parse(localStorage.getItem("deep-read:text") ?? "{}")).toEqual({ scale: 1, font: "body" });
+  });
+
+  it("lists the fonts with sans-serif first and shows A− and A+", () => {
+    renderWithTheme(<Harness />);
+    const options = screen.getAllByRole("option").map((o) => o.textContent);
+    expect(options).toEqual(["Sans-serif", "Serif", "Book", "Monospace"]);
+    expect(screen.getByRole("button", { name: "Decrease text size" })).toHaveTextContent("A−");
+    expect(screen.getByRole("button", { name: "Increase text size" })).toHaveTextContent("A+");
   });
 });
 
@@ -46,7 +54,7 @@ describe("useTextSettings", () => {
     localStorage.setItem("deep-read:text", JSON.stringify({ scale: 5, font: "bogus" }));
     const { result } = renderHook(() => useTextSettings());
     expect(result.current.scale).toBe(2);
-    expect(result.current.font).toBe("body");
+    expect(result.current.font).toBe("ui");
     expect(result.current.canZoomIn).toBe(false);
     act(() => result.current.zoomOut());
     expect(result.current.scale).toBe(1.9);

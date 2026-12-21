@@ -10,13 +10,16 @@ import { fileURLToPath } from "node:url";
 const port = Number(process.env.DEEPREAD_PORT ?? 4777);
 const base = `http://127.0.0.1:${port}`;
 const serverEntry = fileURLToPath(new URL("../server/index.ts", import.meta.url));
+const templatesEntry = fileURLToPath(new URL("../server/templates.ts", import.meta.url));
 const home = process.env.DEEPREAD_HOME ?? join(homedir(), ".deep-read");
 
 const usage = `Usage:
-  deep-read open <file.md | -> [--title "Title"] [--no-browser]
+  deep-read open <file.md | -> [--title "Title"] [--template <id>] [--no-browser]
+  deep-read templates              list the document templates
+  deep-read template <id>          print a template's markdown skeleton
   deep-read serve
   deep-read stop
-Env: DEEPREAD_PORT (4777), DEEPREAD_AGENT (claude | pi | copilot), DEEPREAD_MODEL, DEEPREAD_HOME, DEEPREAD_HOST (127.0.0.1, use 0.0.0.0 to serve the network)`;
+Env: DEEPREAD_PORT (4777), DEEPREAD_AGENT (claude | pi | copilot), DEEPREAD_MODEL, DEEPREAD_HOME, DEEPREAD_HOST (127.0.0.1, use 0.0.0.0 to serve the network), DEEPREAD_SURGICAL_EDITS (on, set 0 to turn off in-place edits)`;
 
 async function healthy() {
   try {
@@ -42,6 +45,13 @@ function readInput(file) {
   return file === "-" ? readFileSync(0, "utf8") : readFileSync(file, "utf8");
 }
 
+async function findTemplate(id) {
+  const { loadTemplate } = await import(templatesEntry);
+  const template = id && (await loadTemplate(id));
+  if (!template) throw new Error(`unknown template "${id ?? ""}". Run \`deep-read templates\` to list them.`);
+  return template;
+}
+
 function openBrowser(url) {
   const cmd = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer" : "xdg-open";
   spawn(cmd, [url], { detached: true, stdio: "ignore" }).on("error", () => {}).unref();
@@ -60,6 +70,15 @@ async function main(argv) {
     process.kill(health.pid);
     return console.log(`Stopped deep-read (pid ${health.pid})`);
   }
+  if (command === "templates") {
+    const { loadTemplates } = await import(templatesEntry);
+    for (const t of await loadTemplates()) console.log(`${t.id.padEnd(15)} ${t.name}. ${t.description}`);
+    return;
+  }
+  if (command === "template" && rest[0]) {
+    process.stdout.write((await findTemplate(rest[0])).body);
+    return;
+  }
   if (command !== "open" || !rest[0]) {
     console.log(usage);
     process.exit(command ? 1 : 0);
@@ -67,12 +86,20 @@ async function main(argv) {
   const titleIdx = rest.indexOf("--title");
   const title = titleIdx >= 0 ? rest[titleIdx + 1] : undefined;
   const markdown = readInput(rest[0]);
+  const templateIdx = rest.indexOf("--template");
+  const template = templateIdx >= 0 ? rest[templateIdx + 1] : undefined;
+  if (templateIdx >= 0) {
+    const id = template;
+    const { checkDocument } = await import(templatesEntry);
+    const problems = checkDocument(markdown, await findTemplate(id));
+    if (problems.length) throw new Error(`the document does not follow the "${id}" template. Fix it and run again:\n- ${problems.join("\n- ")}`);
+  }
   const filePath = rest[0] === "-" ? undefined : resolve(rest[0]);
   await ensureServer();
   const res = await fetch(`${base}/api/docs`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ markdown, title, filePath }),
+    body: JSON.stringify({ markdown, title, filePath, template }),
   });
   if (!res.ok) throw new Error(`server rejected document: ${res.status} ${await res.text()}`);
   const doc = await res.json();

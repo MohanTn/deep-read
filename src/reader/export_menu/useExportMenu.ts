@@ -1,15 +1,29 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { t } from "../../I18n";
 import { downloadFile, slugify } from "../../lib/download";
 import { toHtml, toJiraWiki, toPlainText } from "../../lib/exporters";
 
+/** What the Export button shows below it: nothing, the format menu, or the Save as path box. */
+type Open = "none" | "menu" | "saveAs";
+
 export function useExportMenu(markdown: string, title: string) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<Open>("none");
   const [status, setStatus] = useState("");
+  const wrapperRef = useRef<HTMLDivElement>(null);
   const name = slugify(title);
 
+  // A click anywhere outside closes the menu or the Save as box.
+  useEffect(() => {
+    if (open === "none") return;
+    const onDown = (e: MouseEvent) => {
+      if (!wrapperRef.current?.contains(e.target as Node)) setOpen("none");
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open]);
+
   const finish = (message = "") => {
-    setOpen(false);
+    setOpen("none");
     setStatus(message);
     if (message) setTimeout(() => setStatus(""), 2500);
   };
@@ -25,9 +39,13 @@ export function useExportMenu(markdown: string, title: string) {
   };
 
   return {
-    open,
+    wrapperRef,
+    menuOpen: open === "menu",
+    saveAsOpen: open === "saveAs",
     status,
-    toggle: () => setOpen((v) => !v),
+    toggle: () => setOpen((v) => (v === "none" ? "menu" : "none")),
+    close: () => setOpen("none"),
+    saveAs: () => setOpen("saveAs"),
     markdown: () => {
       downloadFile(`${name}.md`, markdown, "text/markdown");
       finish();

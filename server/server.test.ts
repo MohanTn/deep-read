@@ -8,7 +8,54 @@ import { createDocStore, titleFrom } from "./docStore.ts";
 import { createApp } from "./index.ts";
 import { buildPrompt } from "./prompts.ts";
 import { isLoopback, resolveSavePath } from "./saveAs.ts";
+import { checkDocument, loadTemplate, loadTemplates, parseTemplate, sectionsOf } from "./templates.ts";
 import { readFile, writeFile } from "node:fs/promises";
+
+describe("templates", () => {
+  const tpl = parseTemplate("demo", "---\nname: Demo\ndescription: A demo: with colon\n---\n# {{Title}}\n\n## 1. Intro\n\n<!-- say hi -->\n\n## 2. Details\n");
+  const filled = "# Real\n\n## 1. Intro\n\nHi.\n\n## 2. Details\n\nMore.\n";
+
+  it("parses front matter and strips it from the body", () => {
+    expect(tpl).toMatchObject({ id: "demo", name: "Demo", description: "A demo: with colon" });
+    expect(tpl.body.startsWith("# {{Title}}")).toBe(true);
+  });
+
+  it("accepts a filled document and the References section research appends", () => {
+    expect(checkDocument(filled, tpl)).toEqual([]);
+    expect(checkDocument(`${filled}\n## References\n\n1. x\n`, tpl)).toEqual([]);
+  });
+
+  it("reports missing, extra and reordered sections", () => {
+    const problems = checkDocument("# R\n\n## 2. Details\n\n## 1. Intro\n\n## Bonus\n", tpl);
+    expect(problems).toContain("Section not in the template: ## Bonus");
+    expect(problems.some((p) => p.startsWith("Sections are out of order"))).toBe(true);
+    expect(checkDocument("# R\n\n## 1. Intro\n", tpl)).toEqual(["Missing section: ## 2. Details"]);
+  });
+
+  it("reports leftover placeholders and guidance, but not inside code", () => {
+    const problems = checkDocument("# {{Title}}\n\n## 1. Intro\n\n<!-- say hi -->\n\n## 2. Details\n", tpl);
+    expect(problems).toEqual(["Unfilled placeholders: {{Title}}", "Template guidance comments remain. Delete every <!-- ... --> comment."]);
+    const code = filled.replace("More.", "Use `{{ .Values }}`.\n\n```yaml\n## not a section\nname: {{ .Name }}\n```");
+    expect(checkDocument(code, tpl)).toEqual([]);
+  });
+
+  it("ships the four built-in templates, each with numbered sections", async () => {
+    const all = await loadTemplates();
+    expect(all.map((t) => t.id)).toEqual(["explainer", "system-design", "prd", "manual"]);
+    for (const t of all) {
+      expect(t.description).not.toBe("");
+      expect(sectionsOf(t.body).length).toBeGreaterThan(5);
+      expect(sectionsOf(t.body).every((s, i) => s.startsWith(`${i + 1}. `))).toBe(true);
+    }
+    expect(sectionsOf((await loadTemplate("prd"))!.body)).toEqual(expect.arrayContaining(["8. Data schema", "9. API design"]));
+  });
+
+  it("builds a start prompt that fills the template exactly", () => {
+    const p = buildPrompt({ mode: "start", question: "Orders API", template: "## 1. Intro\n" });
+    for (const s of ["<template>\n## 1. Intro\n", "<topic>\nOrders API\n</topic>", "same order", "delete it"]) expect(p).toContain(s);
+    expect(buildPrompt({ mode: "start", question: "Raft" })).not.toContain("<template>");
+  });
+});
 
 describe("prompts", () => {
   it("includes document, passage, selection, history and question for ask", () => {
@@ -24,6 +71,16 @@ describe("prompts", () => {
   });
   it("asks for replacement-only output on merge", () => {
     expect(buildPrompt({ mode: "merge", passage: "P" })).toContain("Output ONLY the replacement markdown");
+  });
+  it("asks about the whole document when there is no selection", () => {
+    const p = buildPrompt({ mode: "ask", document: "DOC", question: "Gaps?" });
+    expect(p).toContain("about the whole document");
+    expect(p).toContain("<document>\nDOC\n</document>");
+    expect(p).not.toContain("<selected_text>");
+  });
+  it("revises the whole document on merge without a passage", () => {
+    const p = buildPrompt({ mode: "merge", document: "DOC", history: [{ question: "Q1", answer: "A1" }] });
+    for (const s of ["Revise the document", "Output ONLY the full revised markdown document", "Q: Q1\nA: A1"]) expect(p).toContain(s);
   });
   it("uses a built-in question for simplify", () => {
     expect(buildPrompt({ mode: "simplify", question: "ignored" })).toContain("simpler words");
@@ -236,6 +293,34 @@ describe("doc store and http api", () => {
     expect((await saveAs({ path: "~/taken.md", overwrite: true })).status).toBe(200);
     expect(await readFile(join(dir, "taken.md"), "utf8")).toBe("# S\n\nbody");
     expect((await saveAs({ path: "~/bad.txt" })).status).toBe(400);
+  });
+
+  it("lists templates without their bodies", async () => {
+    const list = await (await fetch(`${base}/api/templates`)).json();
+    expect(list.map((t: { id: string }) => t.id)).toContain("prd");
+    expect(list[0]).toEqual({ id: expect.any(String), name: expect.any(String), short: expect.any(String), description: expect.any(String) });
+    expect(list.find((t: { id: string }) => t.id === "prd").short).toBe("PRD");
+  });
+
+  it("stores the template a document follows and lists it", async () => {
+    const json = { "content-type": "application/json" };
+    const created = await (
+      await fetch(`${base}/api/docs`, { method: "POST", headers: json, body: JSON.stringify({ markdown: "# P\n\nx", template: "prd" }) })
+    ).json();
+    expect(created.template).toBe("prd");
+    const list = await (await fetch(`${base}/api/docs`)).json();
+    expect(list.find((d: { id: string }) => d.id === created.id).template).toBe("prd");
+  });
+
+  it("fills the chosen template in start mode and rejects an unknown one", async () => {
+    const ask = (template: string) =>
+      fetch(`${base}/api/ask`, { method: "POST", body: JSON.stringify({ mode: "start", question: "Orders", template }) });
+    expect(await (await ask("system-design")).text()).toBe("Hello world");
+    expect(lastPrompt).toContain("## 4. High-level architecture");
+    expect(lastPrompt).toContain("<topic>\nOrders\n</topic>");
+    const bad = await ask("nope");
+    expect(bad.status).toBe(400);
+    expect((await bad.json()).error).toContain("unknown template");
   });
 
   it("rejects an unknown mode", async () => {

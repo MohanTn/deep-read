@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 
@@ -35,9 +35,11 @@ export type Doc = {
   filePath?: string;
   /** Verdicts from the latest deep research runs. */
   claims?: Claim[];
+  /** Id of the template the document follows, such as "prd". */
+  template?: string;
 };
 
-export type DocSummary = Pick<Doc, "id" | "title" | "updatedAt">;
+export type DocSummary = Pick<Doc, "id" | "title" | "updatedAt" | "template">;
 
 const MAX_VERSIONS = 100;
 
@@ -54,7 +56,10 @@ export function createDocStore(dir: string) {
 
   async function save(doc: Doc): Promise<Doc> {
     await mkdir(dir, { recursive: true });
-    await writeFile(file(doc.id), JSON.stringify(doc, null, 2));
+    // Write to a temporary file then rename, so a forced stop never leaves a partial document.
+    const tmp = `${file(doc.id)}.${randomUUID().slice(0, 8)}.tmp`;
+    await writeFile(tmp, JSON.stringify(doc, null, 2));
+    await rename(tmp, file(doc.id));
     return doc;
   }
 
@@ -79,13 +84,13 @@ export function createDocStore(dir: string) {
       const docs = await Promise.all(names.map((n) => get(n.slice(0, -5))));
       return docs
         .filter((d): d is Doc => d !== undefined)
-        .map(({ id, title, updatedAt }) => ({ id, title, updatedAt }))
+        .map(({ id, title, updatedAt, template }) => ({ id, title, updatedAt, template }))
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     },
 
-    async create(markdown: string, title?: string, filePath?: string): Promise<Doc> {
+    async create(markdown: string, title?: string, filePath?: string, template?: string): Promise<Doc> {
       const id = randomUUID().slice(0, 8);
-      return save({ id, title: title || titleFrom(markdown), markdown, versions: [], updatedAt: new Date().toISOString(), filePath });
+      return save({ id, title: title || titleFrom(markdown), markdown, versions: [], updatedAt: new Date().toISOString(), filePath, template });
     },
 
     async setFilePath(id: string, filePath: string): Promise<Doc | undefined> {

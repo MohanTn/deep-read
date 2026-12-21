@@ -5,8 +5,9 @@ import { slugify } from "../../lib/download";
 
 type Status = { kind: "idle" } | { kind: "saving" } | { kind: "saved"; path: string } | { kind: "exists"; path: string } | { kind: "error"; message: string };
 
-export function useFilePanel(doc: Doc, onSaved: (doc: Doc) => void) {
-  const [path, setPath] = useState(doc.filePath ?? `${t.file.defaultFolder}/${slugify(doc.title)}.md`);
+/** Writes the document to a path the user types, asking before it overwrites an existing file. */
+export function useSaveAs(doc: Doc, onSaved: (doc: Doc) => void) {
+  const [path, setPath] = useState(doc.filePath ?? `${t.saveAs.defaultFolder}/${slugify(doc.title)}.md`);
   const [status, setStatus] = useState<Status>({ kind: "idle" });
 
   const save = async (overwrite = false) => {

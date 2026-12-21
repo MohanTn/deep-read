@@ -5,11 +5,11 @@ const MIN_SCALE = 0.7;
 const MAX_SCALE = 2;
 const STEP = 0.1;
 
-export const READER_FONTS = ["body", "book", "ui", "mono"] as const;
+export const READER_FONTS = ["ui", "body", "book", "mono"] as const;
 export type ReaderFont = (typeof READER_FONTS)[number];
 export type TextSettings = { scale: number; font: ReaderFont };
 
-const DEFAULTS: TextSettings = { scale: 1, font: "body" };
+const DEFAULTS: TextSettings = { scale: 1, font: "ui" };
 
 const clamp = (s: number) => Math.round(Math.min(MAX_SCALE, Math.max(MIN_SCALE, s)) * 10) / 10;
 const isFont = (v: unknown): v is ReaderFont => READER_FONTS.some((f) => f === v);

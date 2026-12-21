@@ -1,30 +1,28 @@
 import styled from "styled-components";
 
+/** Bordered diagram box with the Expand button in its top right corner. */
 export const Wrapper = styled.div`
   position: relative;
-  &:hover > button,
-  & > button:focus-visible {
-    opacity: 1;
-  }
+  margin: 1em 0;
+  padding: 12px;
+  border: 1px solid ${({ theme }) => theme.colors.borderSoft};
+  border-radius: ${({ theme }) => theme.radius};
 `;
 
-export const ExpandButton = styled.button`
+export const ExpandButton = styled.button.attrs({ type: "button" })`
   position: absolute;
-  top: ${({ theme }) => theme.space(2)};
-  right: ${({ theme }) => theme.space(2)};
+  top: 6px;
+  right: 6px;
   z-index: 1;
-  opacity: 0;
-  transition: opacity 0.15s;
-  font-family: ${({ theme }) => theme.fonts.ui};
-  font-size: 13px;
-  padding: ${({ theme }) => theme.space(1)} ${({ theme }) => theme.space(2)};
-  border: 1px solid ${({ theme }) => theme.colors.border};
+  padding: 2px 8px;
+  border: 1px solid ${({ theme }) => theme.colors.borderInput};
   border-radius: ${({ theme }) => theme.radius};
-  background: ${({ theme }) => theme.colors.surface};
+  background: ${({ theme }) => theme.colors.raisedBg};
   color: ${({ theme }) => theme.colors.text};
-  cursor: pointer;
-  @media (hover: none) {
-    opacity: 1;
+  font-family: ${({ theme }) => theme.fonts.ui};
+  font-size: 12px;
+  &:hover {
+    background: ${({ theme }) => theme.colors.raisedHover};
   }
   @media print {
     display: none;
@@ -45,31 +43,34 @@ export const Dialog = styled.div`
   display: flex;
   flex-direction: column;
   min-width: 0;
-  background: ${({ theme }) => theme.colors.surface};
-  border-radius: ${({ theme }) => theme.radius};
-  box-shadow: ${({ theme }) => theme.shadow};
   overflow: hidden;
+  background: ${({ theme }) => theme.colors.bg};
+  border: 1px solid ${({ theme }) => theme.colors.border};
+  border-radius: ${({ theme }) => theme.radiusPop};
+  box-shadow: ${({ theme }) => theme.popShadow};
 `;
 
 export const Toolbar = styled.div`
   display: flex;
   align-items: center;
-  gap: ${({ theme }) => theme.space(2)};
-  padding: ${({ theme }) => theme.space(2)} ${({ theme }) => theme.space(3)};
+  gap: 4px;
+  padding: 6px 12px;
   border-bottom: 1px solid ${({ theme }) => theme.colors.border};
+  background: ${({ theme }) => theme.colors.raisedBg};
   font-family: ${({ theme }) => theme.fonts.ui};
-  font-size: 14px;
+  font-size: 12px;
 `;
 
 export const ZoomLevel = styled.output`
-  min-width: 48px;
+  min-width: 46px;
   text-align: center;
-  color: ${({ theme }) => theme.colors.muted};
+  color: ${({ theme }) => theme.colors.textDim};
+  font-variant-numeric: tabular-nums;
 `;
 
 export const Hint = styled.span`
-  color: ${({ theme }) => theme.colors.muted};
-  font-size: 13px;
+  margin-left: 6px;
+  color: ${({ theme }) => theme.colors.textFaintest};
 `;
 
 export const Spacer = styled.div`
@@ -77,21 +78,22 @@ export const Spacer = styled.div`
 `;
 
 export const ToolButton = styled.button`
-  font: inherit;
-  min-width: 32px;
-  padding: ${({ theme }) => theme.space(1)} ${({ theme }) => theme.space(2)};
-  border: 1px solid ${({ theme }) => theme.colors.border};
+  padding: 2px 8px;
+  border: 1px solid ${({ theme }) => theme.colors.borderInput};
   border-radius: ${({ theme }) => theme.radius};
-  background: ${({ theme }) => theme.colors.surface};
+  background: ${({ theme }) => theme.colors.raisedBg};
   color: ${({ theme }) => theme.colors.text};
-  cursor: pointer;
+  font-size: 12px;
+  &:hover {
+    background: ${({ theme }) => theme.colors.raisedHover};
+  }
 `;
 
 export const Stage = styled.div`
   flex: 1;
   position: relative;
   overflow: hidden;
-  background: ${({ theme }) => theme.colors.background};
+  background: ${({ theme }) => theme.colors.bg};
   touch-action: none;
 `;
 

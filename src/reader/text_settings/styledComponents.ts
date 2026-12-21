@@ -1,47 +1,35 @@
-import styled, { css } from "styled-components";
+import styled from "styled-components";
+import { Button } from "../../components/app_shell/styledComponents";
 
 export const Wrapper = styled.div`
   display: flex;
   align-items: center;
-  gap: ${({ theme }) => theme.space(1)};
+  gap: 4px;
 `;
 
-const control = css`
-  font: inherit;
-  font-size: 13px;
-  border-radius: ${({ theme }) => theme.radius};
-  cursor: pointer;
-`;
+export const ZoomButton = styled(Button).attrs({ $size: "small" as const })``;
 
-export const ZoomButton = styled.button`
-  ${control}
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: ${({ theme }) => theme.space(8)};
-  height: ${({ theme }) => theme.space(8)};
-  padding: 0 ${({ theme }) => theme.space(1.5)};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  background: ${({ theme }) => theme.colors.surface};
-  color: ${({ theme }) => theme.colors.text};
+/** Reads as plain text like the zoom level in the design, but resets the size when clicked. */
+export const Level = styled.button`
+  min-width: 42px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: ${({ theme }) => theme.colors.textDim};
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
-  &:hover:not(:disabled) {
-    border-color: ${({ theme }) => theme.colors.accent};
-    color: ${({ theme }) => theme.colors.accent};
-  }
-  &:disabled {
-    opacity: 0.5;
-    cursor: default;
+  text-align: center;
+  &:hover {
+    color: ${({ theme }) => theme.colors.text};
   }
 `;
 
 export const FontSelect = styled.select`
-  ${control}
-  height: ${({ theme }) => theme.space(8)};
-  padding: 0 ${({ theme }) => theme.space(2)};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  background: ${({ theme }) => theme.colors.surface};
-  color: ${({ theme }) => theme.colors.text};
+  padding: 2px 6px;
+  border: 1px solid ${({ theme }) => theme.colors.borderInput};
+  border-radius: ${({ theme }) => theme.radius};
+  background: ${({ theme }) => theme.colors.raisedBg};
+  font-size: 12px;
   &:focus {
     outline: none;
     border-color: ${({ theme }) => theme.colors.accent};

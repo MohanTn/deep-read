@@ -9,7 +9,7 @@ type Located = { range: Range; claim: Claim };
 
 const VERDICTS: Verdict[] = ["supported", "contradicted", "unresolved"];
 const CITATION_TEXT = /^\[(\d+)\]$/;
-const CARD_WIDTH = 340;
+const CARD_WIDTH = 280;
 const HIDE_DELAY = 200;
 
 /** Highlight names, styled in GlobalStyle with ::highlight(). */
@@ -19,10 +19,19 @@ const hitsPoint = (range: Range, x: number, y: number) =>
   typeof range.getClientRects === "function" &&
   [...range.getClientRects()].some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
 
-/** Card position under an element or point, in page coordinates, kept inside the window. */
-function below(rect: { left: number; bottom: number }) {
-  const maxLeft = window.innerWidth - CARD_WIDTH - 12;
-  return { top: rect.bottom + window.scrollY + 6, left: Math.max(12, Math.min(rect.left, maxLeft)) + window.scrollX };
+/**
+ * Card position under an element or point, in the coordinates of the scrolling page column
+ * the card is rendered in, kept inside that column.
+ */
+function below(rect: { left: number; bottom: number }, content: HTMLElement | null) {
+  const viewport = content?.closest<HTMLElement>("[data-reader-viewport]");
+  const box = viewport?.getBoundingClientRect() ?? { top: 0, left: 0 };
+  const width = viewport?.clientWidth || window.innerWidth;
+  const left = rect.left - box.left + (viewport?.scrollLeft ?? 0);
+  return {
+    top: rect.bottom - box.top + (viewport?.scrollTop ?? 0) + 6,
+    left: Math.max(12, Math.min(left, width - CARD_WIDTH - 12)),
+  };
 }
 
 /**
@@ -82,7 +91,7 @@ export function useEvidence(
     keep();
     setCard({
       evidence: { verdict: claim.verdict, quote: claim.quote, note: claim.note, url: claim.url, title: ref?.title, site: ref?.detail },
-      ...below({ left: e.clientX - 24, bottom: e.clientY + 8 }),
+      ...below({ left: e.clientX - 24, bottom: e.clientY + 8 }, contentRef.current),
       pinned: true,
     });
   };
@@ -100,7 +109,7 @@ export function useEvidence(
     keep();
     setCard({
       evidence: { number: Number(match[1]), url, title: ref?.title, site: ref?.detail, quote: claim?.quote, verdict: claim?.verdict },
-      ...below(link.getBoundingClientRect()),
+      ...below(link.getBoundingClientRect(), contentRef.current),
       pinned: false,
     });
   };

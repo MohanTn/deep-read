@@ -19,7 +19,9 @@ describe("Outline", () => {
     const nav = screen.getByRole("navigation", { name: "Outline" });
     const entries = within(nav).getAllByRole("button").filter((b) => !b.hasAttribute("aria-expanded"));
     expect(entries.map((b) => b.textContent)).toEqual(["Title", "Alpha", "Deep", "Beta"]);
-    expect(screen.getByRole("button", { name: "Expand all" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Collapse all" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Expand all" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Outline" })).toBeInTheDocument();
   });
 
   it("jumps, toggles sections and collapses or expands all", async () => {
