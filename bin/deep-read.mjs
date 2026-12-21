@@ -16,7 +16,7 @@ const usage = `Usage:
   deep-read open <file.md | -> [--title "Title"] [--no-browser]
   deep-read serve
   deep-read stop
-Env: DEEPREAD_PORT (4777), DEEPREAD_AGENT (claude | pi | copilot), DEEPREAD_MODEL, DEEPREAD_HOME`;
+Env: DEEPREAD_PORT (4777), DEEPREAD_AGENT (claude | pi | copilot), DEEPREAD_MODEL, DEEPREAD_HOME, DEEPREAD_HOST (127.0.0.1, use 0.0.0.0 to serve the network)`;
 
 async function healthy() {
   try {

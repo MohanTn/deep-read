@@ -125,8 +125,9 @@ export function startServer() {
     staticDir: fileURLToPath(new URL("../dist", import.meta.url)),
     agentName,
   });
-  app.listen(port, "127.0.0.1", () => {
-    console.log(`deep-read listening on http://127.0.0.1:${port} (agent: ${agentName})`);
+  const host = process.env.DEEPREAD_HOST ?? "127.0.0.1";
+  app.listen(port, host, () => {
+    console.log(`deep-read listening on http://${host}:${port} (agent: ${agentName})`);
   });
 }
 
