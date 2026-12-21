@@ -30,7 +30,7 @@ describe("prompts", () => {
   });
   it("asks research for web checks, numbered citations, sources, claim verdicts and tagged output", () => {
     const p = buildPrompt({ mode: "research", document: "ORIGINAL" });
-    for (const s of ["ORIGINAL", "WebSearch", "[[n]](URL)", "<document>", "<sources>", "<claims>", "contradicted", "<changes>"]) {
+    for (const s of ["ORIGINAL", "web search", "[[n]](URL)", "<document>", "<sources>", "<claims>", "contradicted", "<changes>"]) {
       expect(p).toContain(s);
     }
     expect(p).toContain("Check the whole document.");
@@ -93,13 +93,20 @@ describe("agent", () => {
     expect(buildAgentCommand("copilot", "hi").args.slice(0, 2)).toEqual(["-p", "hi"]);
   });
 
-  it("allows only web tools for claude research and refuses it for other agents", () => {
+  it("allows only web tools for claude research", () => {
     const plain = buildAgentCommand("claude", "x").args;
     expect(plain[plain.indexOf("--tools") + 1]).toBe("");
     const web = buildAgentCommand("claude", "x", undefined, { web: true }).args;
     expect(web[web.indexOf("--tools") + 1]).toBe("WebSearch,WebFetch");
     expect(web[web.indexOf("--allowedTools") + 1]).toBe("WebSearch,WebFetch");
-    expect(() => buildAgentCommand("pi", "x", undefined, { web: true })).toThrow(/claude/);
+  });
+
+  it("enables research for every agent", () => {
+    expect(buildAgentCommand("pi", "x", undefined, { web: true }).args).not.toContain("--no-tools");
+    const copilot = buildAgentCommand("copilot", "x", undefined, { web: true }).args;
+    expect(copilot[copilot.indexOf("--allow-tool") + 1]).toBe("web_fetch");
+    expect(copilot).toContain("--allow-all-urls");
+    expect(buildAgentCommand("copilot", "x").args).not.toContain("--allow-tool");
   });
 
   it("separates the text of consecutive assistant turns", () => {
@@ -197,9 +204,9 @@ describe("doc store and http api", () => {
     expect(plain.claims).toHaveLength(1);
   });
 
-  it("reports agent, model and research support on health", async () => {
+  it("reports agent and model on health", async () => {
     const health = await (await fetch(`${base}/api/health`)).json();
-    expect(health).toMatchObject({ ok: true, agent: "claude", model: "opus", research: true, version: "1.2.0" });
+    expect(health).toMatchObject({ ok: true, agent: "claude", model: "opus", version: "1.2.0" });
   });
 
   it("runs research mode with web tools enabled", async () => {

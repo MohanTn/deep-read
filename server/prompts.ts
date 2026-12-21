@@ -29,7 +29,7 @@ function researchPrompt(req: AskRequest): string {
     scoped
       ? "Check ONLY the passage inside <passage>. The full document is there for context, do not edit anything outside the passage."
       : "Check the whole document.",
-    `Use the WebSearch and WebFetch tools extensively. Check every factual claim, number, date, name, version and definition in ${target} against authoritative sources (official docs, standards, papers, reputable references). Prefer primary sources and cross-check important claims with at least two.`,
+    `Use your web search and web fetch tools extensively. Check every factual claim, number, date, name, version and definition in ${target} against authoritative sources (official docs, standards, papers, reputable references). Prefer primary sources and cross-check important claims with at least two.`,
     "While you research, write one short line about what you are checking before each search, so the reader can follow progress.",
     `Then produce the corrected ${scoped ? "passage" : "document"}:`,
     "- Fix claims that are wrong, outdated or misleading, and add missing facts a careful reader would need. Keep everything that is correct, plus the original structure, headings, tone, diagrams and markdown.",

@@ -21,12 +21,8 @@ export function resolveAgent(value: string | undefined): AgentName {
   return "claude";
 }
 
-/** Only claude gets web tools from deep-read, the other CLIs have no read-only web search to allow on its own. */
-export const supportsWeb = (agent: string) => agent === "claude";
-
 export function buildAgentCommand(agent: AgentName, prompt: string, model?: string, options: RunOptions = {}): AgentCommand {
   const modelArgs = model ? ["--model", model] : [];
-  if (options.web && !supportsWeb(agent)) throw new Error(`Deep research needs web search, which deep-read only enables for the claude agent (current: ${agent}).`);
   switch (agent) {
     case "claude": {
       const toolArgs = options.web ? ["--tools", WEB_TOOLS, "--allowedTools", WEB_TOOLS] : ["--tools", ""];
@@ -43,9 +39,12 @@ export function buildAgentCommand(agent: AgentName, prompt: string, model?: stri
       };
     }
     case "pi":
-      return { cmd: "pi", args: ["-p", "--no-tools", "--no-session", ...modelArgs, prompt] };
-    case "copilot":
-      return { cmd: "copilot", args: ["-p", prompt, "-s", "--no-color", ...modelArgs] };
+      // Research runs keep pi's own configured tools, so a web search extension can be used.
+      return { cmd: "pi", args: ["-p", ...(options.web ? [] : ["--no-tools"]), "--no-session", ...modelArgs, prompt] };
+    case "copilot": {
+      const webArgs = options.web ? ["--allow-tool", "web_fetch", "--allow-all-urls"] : [];
+      return { cmd: "copilot", args: ["-p", prompt, "-s", "--no-color", ...webArgs, ...modelArgs] };
+    }
   }
 }
 

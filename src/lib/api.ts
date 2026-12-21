@@ -19,7 +19,7 @@ export type Doc = {
 };
 export type DocSummary = Pick<Doc, "id" | "title" | "updatedAt">;
 export type AskMode = "ask" | "simplify" | "merge" | "start" | "research";
-export type Health = { ok: boolean; agent: string; model?: string; research?: boolean; version?: string };
+export type Health = { ok: boolean; agent: string; model?: string; version?: string };
 
 /** Thrown by saveAs when the target exists and overwrite was not confirmed. */
 export class FileExistsError extends Error {

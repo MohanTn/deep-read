@@ -23,7 +23,7 @@ function selectText(node: Node) {
 describe("DocumentView", () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    vi.spyOn(api, "health").mockResolvedValue({ ok: true, agent: "claude", model: "", research: true });
+    vi.spyOn(api, "health").mockResolvedValue({ ok: true, agent: "claude", model: "" });
     vi.spyOn(api, "listDocs").mockResolvedValue([{ id: "abc", title: "Networking", updatedAt: doc.updatedAt }]);
   });
   afterEach(() => {

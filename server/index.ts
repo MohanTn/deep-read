@@ -3,7 +3,7 @@ import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createAgentRunner, resolveAgent, supportsWeb, type RunAgent } from "./agent.ts";
+import { createAgentRunner, resolveAgent, type RunAgent } from "./agent.ts";
 import { createDocStore, toClaims, type Doc, type DocStore } from "./docStore.ts";
 import { buildPrompt, type AskRequest } from "./prompts.ts";
 import { isLoopback, resolveSavePath } from "./saveAs.ts";
@@ -69,14 +69,11 @@ async function serveStatic(res: ServerResponse, staticDir: string, pathname: str
   }
 }
 
-async function handleAsk(req: IncomingMessage, res: ServerResponse, runAgent: RunAgent, agentName: string) {
+async function handleAsk(req: IncomingMessage, res: ServerResponse, runAgent: RunAgent) {
   const body = await readJson(req);
   const mode = str(body.mode);
   if (!isMode(mode)) return sendJson(res, 400, { error: "invalid mode" });
   const web = mode === "research";
-  if (web && !supportsWeb(agentName)) {
-    return sendJson(res, 400, { error: `Deep research needs web search, which deep-read only enables for the claude agent (current: ${agentName}).` });
-  }
   const askReq: AskRequest = {
     mode,
     document: str(body.document),
@@ -130,12 +127,11 @@ export function createApp({ store, runAgent, staticDir, agentName, modelName = "
           ok: true,
           agent: agentName,
           model: modelName,
-          research: supportsWeb(agentName),
           version,
           pid: process.pid,
         });
       }
-      if (path === "/api/ask" && method === "POST") return await handleAsk(req, res, runAgent, agentName);
+      if (path === "/api/ask" && method === "POST") return await handleAsk(req, res, runAgent);
       if (path === "/api/docs" && method === "GET") return sendJson(res, 200, await store.list());
       if (path === "/api/docs" && method === "POST") {
         const body = await readJson(req);

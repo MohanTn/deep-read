@@ -9,7 +9,7 @@ import AppShell from "./page";
 describe("AppShell", () => {
   beforeEach(() => {
     localStorage.clear();
-    vi.spyOn(api, "health").mockResolvedValue({ ok: true, agent: "claude", model: "opus", research: true, version: "1.2.0" });
+    vi.spyOn(api, "health").mockResolvedValue({ ok: true, agent: "claude", model: "opus", version: "1.2.0" });
     vi.spyOn(api, "listDocs").mockResolvedValue([
       { id: "a1", title: "Raft", updatedAt: "2026-01-02T00:00:00Z" },
       { id: "b2", title: "TCP", updatedAt: "2026-01-01T00:00:00Z" },
