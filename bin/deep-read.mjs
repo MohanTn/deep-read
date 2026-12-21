@@ -1,0 +1,86 @@
+#!/usr/bin/env node
+// deep-read CLI: `deep-read open <file.md|-> [--title T]` pushes a markdown explanation
+// to the local deep-read server (starting it if needed) and opens it in the browser.
+import { spawn } from "node:child_process";
+import { openSync, mkdirSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const port = Number(process.env.DEEPREAD_PORT ?? 4777);
+const base = `http://127.0.0.1:${port}`;
+const serverEntry = fileURLToPath(new URL("../server/index.ts", import.meta.url));
+const home = process.env.DEEPREAD_HOME ?? join(homedir(), ".deep-read");
+
+const usage = `Usage:
+  deep-read open <file.md | -> [--title "Title"] [--no-browser]
+  deep-read serve
+  deep-read stop
+Env: DEEPREAD_PORT (4777), DEEPREAD_AGENT (claude | pi | copilot), DEEPREAD_MODEL, DEEPREAD_HOME`;
+
+async function healthy() {
+  try {
+    return (await fetch(`${base}/api/health`)).ok;
+  } catch {
+    return false;
+  }
+}
+
+async function ensureServer() {
+  if (await healthy()) return;
+  mkdirSync(home, { recursive: true });
+  const log = openSync(join(home, "server.log"), "a");
+  spawn(process.execPath, [serverEntry], { detached: true, stdio: ["ignore", log, log], env: process.env }).unref();
+  for (let i = 0; i < 50; i++) {
+    await new Promise((r) => setTimeout(r, 200));
+    if (await healthy()) return;
+  }
+  throw new Error(`server did not start, see ${join(home, "server.log")}`);
+}
+
+function readInput(file) {
+  return file === "-" ? readFileSync(0, "utf8") : readFileSync(file, "utf8");
+}
+
+function openBrowser(url) {
+  const cmd = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer" : "xdg-open";
+  spawn(cmd, [url], { detached: true, stdio: "ignore" }).on("error", () => {}).unref();
+}
+
+async function main(argv) {
+  const [command, ...rest] = argv;
+  if (command === "serve") {
+    const { startServer } = await import(serverEntry);
+    startServer();
+    return;
+  }
+  if (command === "stop") {
+    const health = await fetch(`${base}/api/health`).then((r) => r.json(), () => null);
+    if (!health) return console.log("deep-read is not running");
+    process.kill(health.pid);
+    return console.log(`Stopped deep-read (pid ${health.pid})`);
+  }
+  if (command !== "open" || !rest[0]) {
+    console.log(usage);
+    process.exit(command ? 1 : 0);
+  }
+  const titleIdx = rest.indexOf("--title");
+  const title = titleIdx >= 0 ? rest[titleIdx + 1] : undefined;
+  const markdown = readInput(rest[0]);
+  await ensureServer();
+  const res = await fetch(`${base}/api/docs`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ markdown, title }),
+  });
+  if (!res.ok) throw new Error(`server rejected document: ${res.status} ${await res.text()}`);
+  const doc = await res.json();
+  const url = `${base}/#/doc/${doc.id}`;
+  if (!rest.includes("--no-browser")) openBrowser(url);
+  console.log(`Opened in deep-read: ${url}`);
+}
+
+main(process.argv.slice(2)).catch((err) => {
+  console.error(`deep-read: ${err.message}`);
+  process.exit(1);
+});

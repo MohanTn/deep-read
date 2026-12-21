@@ -1,0 +1,78 @@
+# Deep Read
+
+A local reader for long LLM explanations. Select any text, ask about it or simplify it in a side popup, then merge the answer back into the document or insert it as a note. The document grows into the draft you want, without scrolling away from where you were reading.
+
+The answers come from your own agent CLI (`claude`, `pi` or `copilot`) running in non-interactive mode, so the app needs no API key of its own.
+
+## Setup
+
+```bash
+cd deep-read
+npm install
+npm run build        # builds the UI into dist/
+npm link             # optional, puts `deep-read` on PATH
+```
+
+Requires Node 23.6+ (the server runs TypeScript directly).
+
+## Use it from Claude Code, pi or Copilot CLI
+
+Install the skill so the agent opens explanations in the reader:
+
+```bash
+mkdir -p ~/.claude/skills/deep-read && cp skill/SKILL.md ~/.claude/skills/deep-read/   # Claude Code
+mkdir -p ~/.pi/agent/skills/deep-read && cp skill/SKILL.md ~/.pi/agent/skills/deep-read/  # pi
+```
+
+For Copilot CLI, paste the skill's steps into your custom instructions. Then ask the agent something like "deep read: how does Raft consensus work". Or call it yourself:
+
+```bash
+deep-read open notes.md --title "Raft"   # starts the server if needed, opens the browser
+cat answer.md | deep-read open -          # read from stdin
+deep-read serve                           # run the server in the foreground
+deep-read stop
+```
+
+You can also start a topic from the home page at http://127.0.0.1:4777.
+
+| Env var | Default | Purpose |
+|---|---|---|
+| `DEEPREAD_AGENT` | `claude` | `claude`, `pi` or `copilot` |
+| `DEEPREAD_MODEL` | agent default | Passed as `--model` |
+| `DEEPREAD_PORT` | `4777` | Server port |
+| `DEEPREAD_HOME` | `~/.deep-read` | Documents (with version history) and `server.log` |
+
+## Reading flow
+
+1. **Select text.** An *Ask* or *Simplify* toolbar appears. The passage under discussion stays highlighted.
+2. **Popup.** Answers stream in with markdown and mermaid rendered. Ask as many follow-ups as you like. Esc closes it.
+3. **Merge into document.** The agent rewrites just that passage to include what you learned. Review the preview, then accept or discard. **Insert as note** adds the Q&A as a quote block after the passage instead.
+4. **Undo** steps back through every saved version. **Edit source** edits the raw markdown.
+
+## Diagrams
+
+- Mermaid: ` ```mermaid ` fences, rendered locally.
+- draw.io: ` ```drawio ` fences containing `<mxfile>` XML, shown in the hosted diagrams.net viewer (needs internet).
+
+## Export
+
+| Format | How |
+|---|---|
+| Markdown | Downloads `.md` |
+| Plain text | Downloads `.txt` |
+| PDF | Opens the print dialog with the app chrome hidden. Choose "Save as PDF". |
+| Confluence / Jira Cloud | Copies rich HTML. Paste straight into the editor. |
+| Jira / Confluence wiki markup | Copies `h1.`, `{code}`, `||table||` markup for Jira Server fields or Confluence's "Insert markup" dialog |
+
+Mermaid and draw.io blocks export as code blocks, since Confluence and Jira need their own diagram macros.
+
+## Development
+
+```bash
+npm run dev:server   # API on :4777
+npm run dev          # Vite UI with /api proxied
+npm test             # vitest
+npm run typecheck
+```
+
+Layout: `server/` holds the HTTP API, doc store, agent runner and prompts. `bin/` holds the CLI. `src/reader/` holds the document view, selection toolbar, ask popup and export menu. `src/components/` holds the markdown, mermaid and draw.io renderers. `src/lib/` holds block splitting and the exporters.

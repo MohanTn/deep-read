@@ -1,0 +1,16 @@
+import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { renderWithTheme } from "../../test-utils";
+import SelectionToolbar from "./page";
+
+describe("SelectionToolbar", () => {
+  it("renders both actions and fires the right callback", async () => {
+    const onAsk = vi.fn();
+    const onSimplify = vi.fn();
+    renderWithTheme(<SelectionToolbar top={10} left={20} onAsk={onAsk} onSimplify={onSimplify} />);
+    expect(screen.getByRole("toolbar")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Simplify" }));
+    expect(onSimplify).toHaveBeenCalled();
+    expect(onAsk).not.toHaveBeenCalled();
+  });
+});
