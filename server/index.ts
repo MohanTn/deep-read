@@ -9,6 +9,8 @@ import { createDocStore, toClaims, type Doc, type DocStore } from "./docStore.ts
 import { createEditService, EditError, type EditEvent, type EditService } from "./edits.ts";
 import { buildPrompt, type AskRequest } from "./prompts.ts";
 import { isLoopback, resolveSavePath } from "./saveAs.ts";
+import { createStatusService, withStatusSync, type StatusEvent } from "./status.ts";
+import { createStatusRoutes, STATUS_ROUTE } from "./statusRoutes.ts";
 import { loadTemplate, loadTemplates, TEMPLATES_DIR } from "./templates.ts";
 
 type Deps = {
@@ -27,6 +29,14 @@ type Deps = {
   surgicalEdits?: boolean;
   /** Receives local audit and telemetry events for edits. */
   onEditEvent?: (event: EditEvent) => void;
+  /** Document status tracking. On unless DEEPREAD_DOCUMENT_STATUS turns it off. */
+  documentStatus?: boolean;
+  /** Writes the status into the header table. On unless DEEPREAD_STATUS_HEADER_SYNC turns it off. */
+  statusHeaderSync?: boolean;
+  /** Sidecar file holding the statuses. */
+  statusFile?: string;
+  /** Receives local audit and telemetry events for status changes. */
+  onStatusEvent?: (event: StatusEvent) => void;
 };
 
 const MODES = ["ask", "simplify", "merge", "start", "research"] as const;
@@ -128,7 +138,7 @@ async function handleSaveAs(req: IncomingMessage, res: ServerResponse, store: Do
 }
 
 /** Routes of the surgical edit API. Errors use the PRD error model, `{ error: { code, message, details, requestId } }`. */
-async function handleEdits(req: IncomingMessage, res: ServerResponse, edits: EditService, match: RegExpMatchArray): Promise<void> {
+async function handleEdits(req: IncomingMessage, res: ServerResponse, edits: EditService, match: RegExpMatchArray, query: URLSearchParams): Promise<void> {
   const [, docId, resource, editId, applications] = match;
   const method = req.method ?? "GET";
   const requestId = `req_${randomUUID().slice(0, 8)}`;
@@ -141,6 +151,7 @@ async function handleEdits(req: IncomingMessage, res: ServerResponse, edits: Edi
       }
     };
     if (resource === "blocks" && method === "GET" && !editId) return sendJson(res, 200, await edits.blocks(docId));
+    if (resource === "versions" && method === "GET" && !editId) return sendJson(res, 200, await edits.versions(docId, query.get("limit")));
     if (resource === "edits" && method === "POST" && !editId) return sendJson(res, 200, await edits.propose(docId, await body()));
     if (resource === "edits" && method === "POST" && editId && applications) return sendJson(res, 200, await edits.apply(docId, editId));
     if (resource === "edits" && method === "DELETE" && editId && !applications) return sendJson(res, 200, edits.discard(docId, editId));
@@ -155,18 +166,25 @@ async function handleEdits(req: IncomingMessage, res: ServerResponse, edits: Edi
 
 export function createApp({
   store, runAgent, staticDir, agentName, modelName = "", homeDir = homedir(), version = "", templatesDir = TEMPLATES_DIR,
-  surgicalEdits = true, onEditEvent,
+  surgicalEdits = true, onEditEvent, documentStatus = true, statusHeaderSync = true, onStatusEvent,
+  statusFile = join(dirname(store.pathOf("_")), "status", "metadata.json"),
 }: Deps) {
   const withPath = (doc: Doc) => ({ ...doc, storePath: store.pathOf(doc.id) });
-  const edits = createEditService({ store, runAgent, onEvent: onEditEvent });
+  const status = documentStatus ? createStatusService({ store, file: statusFile, headerSync: statusHeaderSync, onEvent: onStatusEvent }) : null;
+  const statusRoutes = status && createStatusRoutes(status, onStatusEvent);
+  // Every content write below goes through this, so the header status row never drifts.
+  const docs = status ? withStatusSync(store, status) : store;
+  const edits = createEditService({ store: docs, runAgent, onEvent: onEditEvent });
   return createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname;
     const method = req.method ?? "GET";
     const docMatch = path.match(/^\/api\/docs\/([\w-]+)(\/undo|\/save-as)?$/);
-    const editMatch = surgicalEdits ? path.match(/^\/api\/docs\/([\w-]+)\/(blocks|edits|reversions)(?:\/([\w-]+)(\/applications)?)?$/) : null;
+    const editMatch = surgicalEdits ? path.match(/^\/api\/docs\/([\w-]+)\/(blocks|edits|reversions|versions)(?:\/([\w-]+)(\/applications)?)?$/) : null;
+    const statusMatch = statusRoutes ? path.match(STATUS_ROUTE) : null;
     try {
-      if (editMatch) return await handleEdits(req, res, edits, editMatch);
+      if (statusRoutes && statusMatch) return await statusRoutes(req, res, statusMatch, url.searchParams);
+      if (editMatch) return await handleEdits(req, res, edits, editMatch, url.searchParams);
       if (path === "/api/health") {
         return sendJson(res, 200, {
           ok: true,
@@ -192,13 +210,13 @@ export function createApp({
         const [, id, action] = docMatch;
         let doc;
         if (action === "/save-as" && method === "POST") return await handleSaveAs(req, res, store, id, homeDir);
-        if (action === "/undo" && method === "POST") doc = await store.undo(id);
+        if (action === "/undo" && method === "POST") doc = await docs.undo(id);
         else if (!action && method === "GET") doc = await store.get(id);
         else if (!action && method === "PUT") {
           const body = await readJson(req);
           const markdown = str(body.markdown);
           if (markdown === undefined) return sendJson(res, 400, { error: "markdown is required" });
-          doc = await store.update(id, markdown, toClaims(body.claims));
+          doc = await docs.update(id, markdown, toClaims(body.claims));
         } else return sendJson(res, 405, { error: "method not allowed" });
         return doc ? sendJson(res, 200, withPath(doc)) : sendJson(res, 404, { error: "not found" });
       }
@@ -219,6 +237,9 @@ async function readVersion(): Promise<string> {
   }
 }
 
+/** Feature switches are on unless set to 0, false or off. */
+const enabled = (name: string) => !["0", "false", "off"].includes((process.env[name] ?? "").toLowerCase());
+
 export async function startServer() {
   const port = Number(process.env.DEEPREAD_PORT ?? 4777);
   const agentName = resolveAgent(process.env.DEEPREAD_AGENT);
@@ -231,8 +252,12 @@ export async function startServer() {
     agentName,
     modelName: model,
     version: await readVersion(),
-    surgicalEdits: !["0", "false", "off"].includes((process.env.DEEPREAD_SURGICAL_EDITS ?? "").toLowerCase()),
+    surgicalEdits: enabled("DEEPREAD_SURGICAL_EDITS"),
     onEditEvent: (event) => console.log(JSON.stringify(event)),
+    documentStatus: enabled("DEEPREAD_DOCUMENT_STATUS"),
+    statusHeaderSync: enabled("DEEPREAD_STATUS_HEADER_SYNC"),
+    statusFile: join(home, "metadata.json"),
+    onStatusEvent: (event) => console.log(JSON.stringify(event)),
   });
   const host = process.env.DEEPREAD_HOST ?? "127.0.0.1";
   app.listen(port, host, () => {

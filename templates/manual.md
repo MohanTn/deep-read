@@ -9,12 +9,19 @@ order: 4
 | Field | Value |
 |---|---|
 | Document type | Manual |
+| Status | Draft |
 | Applies to | {{Product, version or environment}} |
 | Audience | {{Who follows this manual}} |
-| Version | {{1.0}} |
+| Version | 1.0 |
 | Last updated | {{YYYY-MM-DD}} |
 
 > **Purpose.** {{2 to 3 sentences: what the reader can do after following this manual.}}
+
+## Versions
+
+| Version | Date | Change | Scope | Bump |
+|---|---|---|---|---|
+| 1.0 | {{YYYY-MM-DD}} | Initial draft | whole document | - |
 
 ## 1. Overview
 

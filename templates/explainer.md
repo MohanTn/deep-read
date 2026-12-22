@@ -9,11 +9,19 @@ order: 1
 | Field | Value |
 |---|---|
 | Document type | Explainer |
+| Status | Draft |
 | Audience | {{Who this is for and what they already know}} |
+| Version | 0.1 |
 | Reading time | {{N}} min |
 | Last updated | {{YYYY-MM-DD}} |
 
 > **In one paragraph.** {{3 to 5 plain sentences: what it is, why it matters, and how it works at the highest level.}}
+
+## Versions
+
+| Version | Date | Change | Scope | Bump |
+|---|---|---|---|---|
+| 0.1 | {{YYYY-MM-DD}} | Initial draft | whole document | - |
 
 ## 1. Why it matters
 

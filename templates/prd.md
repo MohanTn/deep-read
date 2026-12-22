@@ -9,14 +9,20 @@ order: 3
 | Field | Value |
 |---|---|
 | Document type | Technical PRD |
-| Status | {{Draft / In review / Approved}} |
-| Version | {{0.1}} |
+| Status | Draft |
+| Version | 0.1 |
 | Product owner | {{Name}} |
 | Tech lead | {{Name}} |
 | Target release | {{Release or date}} |
 | Last updated | {{YYYY-MM-DD}} |
 
 > **Summary.** {{3 to 5 sentences: the user problem, the proposed solution, and how success is measured.}}
+
+## Versions
+
+| Version | Date | Change | Scope | Bump |
+|---|---|---|---|---|
+| 0.1 | {{YYYY-MM-DD}} | Initial draft | whole document | - |
 
 ## 1. Problem statement
 

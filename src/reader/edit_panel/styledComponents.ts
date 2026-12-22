@@ -1,11 +1,55 @@
-import styled from "styled-components";
+import styled, { css } from "styled-components";
+import { PANEL_GAP, PANEL_WIDTH } from "../../lib/panelAnchor";
+import type { PanelPlace } from "./types";
 
-export const Panel = styled.section`
+/**
+ * Anchored, a rail beside the text as tall as the page, so the panel inside it can stick to either edge of the
+ * window. Otherwise a strip that stays at the top of the window.
+ */
+export const Dock = styled.div<{ $mode: PanelPlace["mode"] }>`
+  ${({ $mode }) =>
+    $mode === "fallback"
+      ? css`
+          position: sticky;
+          top: 0;
+          z-index: 4;
+        `
+      : css`
+          position: absolute;
+          top: 0;
+          bottom: 0;
+          right: ${PANEL_GAP / 2}px;
+          width: ${PANEL_WIDTH}px;
+          z-index: 2;
+        `}
+  @media print {
+    display: none;
+  }
+`;
+
+/** Pushes the panel down level with its passage. The height goes through `style`, it changes with every anchor. */
+export const Spacer = styled.div.attrs<{ $height: number }>(({ $height }) => ({ style: { height: $height } }))<{ $height: number }>``;
+
+export const Panel = styled.section.attrs<{ $mode: PanelPlace["mode"]; $maxHeight: number }>(({ $maxHeight }) => ({
+  style: $maxHeight ? { maxHeight: $maxHeight } : undefined,
+}))<{ $mode: PanelPlace["mode"]; $maxHeight: number }>`
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin: 12px clamp(20px, 5%, 64px) 0;
+  overflow-y: auto;
   padding: 10px 12px;
+  ${({ $mode }) =>
+    $mode === "fallback"
+      ? css`
+          margin: 0 clamp(20px, 5%, 64px);
+          top: 0;
+          max-height: 60vh;
+        `
+      : css`
+          position: sticky;
+          top: 8px;
+          bottom: 8px;
+        `}
   background: ${({ theme }) => theme.colors.raisedBg};
   border: 1px solid ${({ theme }) => theme.colors.borderStrong};
   border-radius: ${({ theme }) => theme.radiusPop};

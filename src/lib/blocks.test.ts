@@ -1,4 +1,13 @@
-import { insertAfterBlock, noteMarkdown, replaceBlocks, splitBlocks, stripWrappingFence } from "./blocks";
+import { blockKeys, insertAfterBlock, noteMarkdown, replaceBlocks, splitBlocks, stripWrappingFence } from "./blocks";
+
+describe("blockKeys", () => {
+  it("keeps a block's key when text is added above it, and tells duplicates apart", () => {
+    const before = blockKeys(splitBlocks("Same.\n\nSame.\n\nLast.\n"));
+    const after = blockKeys(splitBlocks("## New\n\nSame.\n\nSame.\n\nLast.\n"));
+    expect(after.slice(1)).toEqual(before);
+    expect(new Set(before).size).toBe(3);
+  });
+});
 
 const md = `# Title
 

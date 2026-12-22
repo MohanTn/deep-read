@@ -15,3 +15,12 @@ export type SelectionChat = {
 };
 
 export type ChatTab = "document" | "selection";
+
+export type ChatZoom = {
+  scale: number;
+  canZoomIn: boolean;
+  canZoomOut: boolean;
+  zoomIn: () => void;
+  zoomOut: () => void;
+  reset: () => void;
+};

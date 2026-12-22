@@ -72,18 +72,26 @@ export function createDocStore(dir: string) {
     }
   }
 
+  async function ids(): Promise<string[]> {
+    await mkdir(dir, { recursive: true });
+    return (await readdir(dir)).filter((n) => n.endsWith(".json")).map((n) => n.slice(0, -5));
+  }
+
+  async function all(): Promise<Doc[]> {
+    const docs = await Promise.all((await ids()).map(get));
+    return docs.filter((d): d is Doc => d !== undefined);
+  }
+
   return {
     get,
+    ids,
+    all,
 
     /** Where the document's JSON record lives on disk. */
     pathOf: file,
 
     async list(): Promise<DocSummary[]> {
-      await mkdir(dir, { recursive: true });
-      const names = (await readdir(dir)).filter((n) => n.endsWith(".json"));
-      const docs = await Promise.all(names.map((n) => get(n.slice(0, -5))));
-      return docs
-        .filter((d): d is Doc => d !== undefined)
+      return (await all())
         .map(({ id, title, updatedAt, template }) => ({ id, title, updatedAt, template }))
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     },
@@ -96,6 +104,12 @@ export function createDocStore(dir: string) {
     async setFilePath(id: string, filePath: string): Promise<Doc | undefined> {
       const doc = await get(id);
       return doc && save({ ...doc, filePath });
+    },
+
+    /** Rewrites the markdown without adding an undo step, for bookkeeping such as the header status row. */
+    async replaceMarkdown(id: string, markdown: string, updatedAt = new Date().toISOString()): Promise<Doc | undefined> {
+      const doc = await get(id);
+      return doc && save({ ...doc, markdown, updatedAt });
     },
 
     /** Saves new markdown as a version. `claims`, when given, replaces the stored research verdicts. */

@@ -74,7 +74,11 @@ export function useDocumentView(docId: string) {
   /** Running research, with the passage it checks or null for the whole document. */
   const [research, setResearch] = useState<{ scope: ResearchScope | null; passage: string } | null>(null);
   const [showVerdicts, setShowVerdicts] = useState(true);
-  const [editAnchor, setEditAnchor] = useState<EditAnchor | null>(null);
+  /**
+   * The block the edit panel is open on. It is remembered relative to its heading, because an edit can add the
+   * version history above it, which shifts every later block index.
+   */
+  const [editRequest, setEditRequest] = useState<{ id: number; blockIndex: number; key: string; nth: number; offset: number } | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -106,6 +110,19 @@ export function useDocumentView(docId: string) {
     return headings.filter((h) => h !== title);
   }, [headings]);
   const template = templates.find((tpl) => tpl.id === doc?.template);
+  const editAnchor = useMemo<(EditAnchor & { id: number }) | null>(() => {
+    if (!editRequest) return null;
+    const { id, key, nth, offset } = editRequest;
+    const heading = sections.filter((h) => h.key === key)[nth];
+    if (!heading) return { id, blockIndex: editRequest.blockIndex, headingIndex: null };
+    return {
+      id,
+      blockIndex: Math.min(heading.index + offset, heading.end),
+      headingIndex: heading.index,
+      sectionEnd: heading.end,
+      section: sectionNames(heading)?.long,
+    };
+  }, [editRequest, sections]);
 
   const toggleSection = useCallback((key: string) => {
     setCollapsed((prev) => {
@@ -199,7 +216,14 @@ export function useDocumentView(docId: string) {
   const openEdit = () => {
     if (!selection) return;
     const heading = sections.filter((h) => h.index <= selection.start).pop();
-    setEditAnchor({ blockIndex: selection.start, headingIndex: heading?.index ?? null });
+    const key = heading?.key ?? "";
+    setEditRequest((previous) => ({
+      id: (previous?.id ?? 0) + 1,
+      blockIndex: selection.start,
+      key,
+      nth: sections.filter((h) => h.key === key && h.index < (heading?.index ?? 0)).length,
+      offset: selection.start - (heading?.index ?? 0),
+    }));
     clearSelection();
   };
 
@@ -250,7 +274,7 @@ export function useDocumentView(docId: string) {
     replaceDoc: setDoc,
     editAnchor,
     openEdit,
-    closeEdit: () => setEditAnchor(null),
+    closeEdit: () => setEditRequest(null),
     selection,
     popup,
     selectionChat,

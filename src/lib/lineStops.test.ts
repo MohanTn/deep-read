@@ -17,6 +17,8 @@ const stop = (blockIndex: number, kind: LineStop["kind"], at: number): LineStop 
   kind,
   top: 0,
   height: 20,
+  unit: "u",
+  item: at,
   ...(kind === "text" ? { startOffset: at, endOffset: at + 1 } : { itemIndex: at }),
 });
 

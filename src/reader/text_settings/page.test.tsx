@@ -35,7 +35,7 @@ describe("TextSettings", () => {
     renderWithTheme(<Harness />);
     await user.selectOptions(screen.getByRole("combobox", { name: "Text font" }), "Serif");
     expect(screen.getByRole("combobox", { name: "Text font" })).toHaveValue("body");
-    expect(JSON.parse(localStorage.getItem("deep-read:text") ?? "{}")).toEqual({ scale: 1, font: "body" });
+    expect(JSON.parse(localStorage.getItem("deep-read:text") ?? "{}")).toEqual({ scale: 1, font: "body", chatScale: 1 });
   });
 
   it("lists the fonts with sans-serif first and shows A− and A+", () => {

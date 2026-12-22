@@ -1,5 +1,6 @@
 import styled from "styled-components";
 import type { Verdict } from "../../lib/api";
+import { PANEL_GAP, PANEL_WIDTH } from "../../lib/panelAnchor";
 import type { ReaderFont } from "../text_settings/useTextSettings";
 
 /** The page column's scroll area. Floating toolbars and cards are positioned inside it. */
@@ -14,23 +15,31 @@ export const Viewport = styled.div`
   }
 `;
 
-/** Fills whatever width the side panels leave, the padding scales with it. Zoom and font are CSS variables. */
-type ArticleProps = { $scale: number; $font: ReaderFont; $dim?: boolean; $column?: number };
+/** The whole scrolling page. It gives the anchored edit panel its height, and a gutter to sit in. */
+export const Sheet = styled.div<{ $gutter: boolean }>`
+  position: relative;
+  padding-right: ${({ $gutter }) => ($gutter ? PANEL_WIDTH + PANEL_GAP : 0)}px;
+  @media print {
+    padding-right: 0;
+  }
+`;
 
-/**
- * In line reading mode the page is dimmed and the text column narrows to `$column` px, centred.
- * The width goes through attrs because it follows the window size, a class per width would pile up.
- */
-export const Article = styled.article.attrs<ArticleProps>(({ $column }) => ({
-  style: $column ? { maxWidth: `${$column}px` } : undefined,
-}))<ArticleProps>`
+/** Fills whatever width the side panels leave, the padding scales with it. Zoom and font are CSS variables. */
+type ArticleProps = { $scale: number; $font: ReaderFont; $dim?: boolean };
+
+/** In line reading mode the page is only dimmed, nothing about its layout changes. */
+export const Article = styled.article<ArticleProps>`
   --reader-scale: ${({ $scale }) => $scale};
   --reader-font: ${({ theme, $font }) => theme.fonts[$font]};
   position: relative;
   width: 100%;
   padding: 28px clamp(20px, 5%, 64px) 72px;
-  ${({ $column }) => $column && "margin-inline: auto; padding-inline: 0;"}
   ${({ $dim }) => $dim && "opacity: 0.3;"}
+  /* The passage being edited: a tint and a left bar, drawn without moving any text. */
+  [data-edit-target] {
+    background-color: ${({ theme }) => theme.colors.selectedBg};
+    box-shadow: -8px 0 0 ${({ theme }) => theme.colors.selectedBg}, -11px 0 0 ${({ theme }) => theme.colors.accent};
+  }
   @media print {
     padding: 0;
   }

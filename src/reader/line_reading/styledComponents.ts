@@ -4,8 +4,8 @@ import type { ReaderFont } from "../text_settings/useTextSettings";
 import { SIDE_PADDING } from "./useLineReading";
 
 /**
- * The enlarged line. It reuses the page's own block typography, so a heading, code line or table row looks the same
- * as on the page, only larger. It spans the page column's full width, so the line grows past the narrowed text column.
+ * The enlarged block. It reuses the page's own block typography, so a heading, code line or table row looks the same
+ * as on the page, only larger. It is an overlay spanning the page column, so the page under it never moves.
  */
 export const Focus = styled(BlockWrapper)<{ $scale: number; $font: ReaderFont; $magnification: number }>`
   --reader-scale: ${({ $scale }) => $scale};
@@ -53,6 +53,27 @@ export const Focus = styled(BlockWrapper)<{ $scale: number; $font: ReaderFont; $
   && > :is(figure, img, svg, iframe) {
     max-width: 100%;
   }
+`;
+
+/** An unseen Focus used to try a block's size. Fixed, so it never adds to the page's scroll height. */
+export const Measurer = styled(Focus)`
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: auto;
+  visibility: hidden;
+  /* Each try then lays out this box alone, not the whole document. */
+  contain: layout style;
+`;
+
+/** Read by screen readers only. */
+export const Announce = styled.div`
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 `;
 
 const fade = keyframes`

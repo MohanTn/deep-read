@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { api, type Doc, type EditProposal, type EditTarget } from "../../lib/api";
+import { api, type AppliedEdit, type Doc, type EditProposal, type EditTarget } from "../../lib/api";
 import type { EditAnchor, EditScope } from "./types";
 
 type Phase = "idle" | "proposing" | "ready" | "applying" | "applied";
@@ -20,6 +20,7 @@ export function useEditPanel(docId: string, anchor: EditAnchor, onDocChanged: (d
   const [phase, setPhase] = useState<Phase>("idle");
   const [proposal, setProposal] = useState<EditProposal | null>(null);
   const [error, setError] = useState("");
+  const [outcome, setOutcome] = useState<AppliedEdit | null>(null);
   const latest = useRef(0);
 
   const fail = (err: unknown) => setError(err instanceof Error ? err.message : String(err));
@@ -47,7 +48,7 @@ export function useEditPanel(docId: string, anchor: EditAnchor, onDocChanged: (d
     if (!proposal || phase !== "ready") return;
     setPhase("applying");
     try {
-      await api.applyEdit(docId, proposal.editId);
+      setOutcome(await api.applyEdit(docId, proposal.editId));
       onDocChanged(await api.getDoc(docId));
       setPhase("applied");
     } catch (err) {
@@ -84,6 +85,7 @@ export function useEditPanel(docId: string, anchor: EditAnchor, onDocChanged: (d
     phase,
     proposal,
     error,
+    outcome,
     propose,
     apply,
     discard,

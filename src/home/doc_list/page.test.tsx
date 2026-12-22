@@ -30,6 +30,32 @@ describe("DocList", () => {
     await waitFor(() => expect(within(sidebar).getByRole("link", { name: /Orders API/ })).toHaveTextContent("PRD"));
   });
 
+  it("badges every row and filters by one or more statuses", async () => {
+    vi.spyOn(api, "listTemplates").mockResolvedValue([]);
+    vi.spyOn(api, "listDocs").mockResolvedValue(
+      ["One", "Two", "Three"].map((title, i) => ({ id: `d${i}`, title, updatedAt: "2026-01-01T00:00:00Z" })),
+    );
+    vi.spyOn(api, "listStatuses").mockResolvedValue([
+      { path: "d0", status: "in-review", statusChangedAt: "" },
+      { path: "d1", status: "done", statusChangedAt: "" },
+    ]);
+    renderWithTheme(<DocList />);
+    const table = await within(screen.getByRole("main")).findByRole("table");
+    await waitFor(() => expect(within(table).getByRole("row", { name: /One/ })).toHaveTextContent("In review"));
+    expect(within(table).getByRole("row", { name: /Three/ })).toHaveTextContent("Draft");
+
+    const filters = within(screen.getByRole("group", { name: "Filter by status" }));
+    await userEvent.click(filters.getByRole("button", { name: /In review/ }));
+    expect(within(screen.getByRole("main")).getAllByRole("row")).toHaveLength(2);
+    expect(screen.getByText("1 document")).toBeInTheDocument();
+    await userEvent.click(filters.getByRole("button", { name: /Done/ }));
+    expect(screen.getByText("2 documents")).toBeInTheDocument();
+    await userEvent.click(filters.getByRole("button", { name: /In review/ }));
+    await userEvent.click(filters.getByRole("button", { name: /Done/ }));
+    await userEvent.click(filters.getByRole("button", { name: /Approved/ }));
+    expect(screen.getByText("No documents with this status.")).toBeInTheDocument();
+  });
+
   it("writes free-form when no templates are available", async () => {
     vi.spyOn(api, "listTemplates").mockRejectedValue(new Error("offline"));
     vi.spyOn(api, "listDocs").mockResolvedValue([]);

@@ -172,6 +172,73 @@ describe("surgical edits API", () => {
     expect((await first).status).toBe(200);
   });
 
+  const TEMPLATED = `# T: Technical PRD\n\n| Field | Value |\n|---|---|\n| Document type | Technical PRD |\n| Version | 1.3 |\n\n> **Summary.** S.\n\n## 1. One\n\nFirst user para.\n\n## 2. Two\n\n${"Second user para. ".repeat(30).trim()}\n`;
+  const useTemplated = () => fetch(`${base}/api/docs/${docId}`, { method: "PUT", headers: json, body: JSON.stringify({ markdown: TEMPLATED }) });
+  const blockOf = async (text: string) => {
+    const { blocks, contentHash } = await (await call("/blocks")).json();
+    const markdown = await current();
+    const block = blocks.find((b: { startOffset: number; endOffset: number }) => markdown.slice(b.startOffset, b.endOffset).startsWith(text));
+    return { blockId: block.id as string, contentHash: contentHash as string };
+  };
+  const edit = async (text: string, answer: string) => {
+    const { blockId, contentHash } = await blockOf(text);
+    answers.push(answer);
+    const { editId } = await (await propose({ kind: "block", blockId }, "do it", contentHash)).json();
+    return (await call(`/edits/${editId}/applications`, "POST", {})).json();
+  };
+
+  it("records a version row per applied edit, keeps the header in step, and undo takes both back", async () => {
+    await useTemplated();
+    const applied = await edit("First user para.", "First member para.\nSUMMARY: Renamed user | to member");
+    expect(applied).toMatchObject({ version: "1.4", previousVersion: "1.3", bump: "minor", scope: "1. One" });
+    const markdown = await current();
+    expect(markdown).toContain("| Version | 1.4 |");
+    expect(markdown).toContain("| Renamed user to member | 1. One | minor (");
+    expect(markdown).not.toContain("SUMMARY:");
+
+    const history = await (await call("/versions")).json();
+    expect(history).toMatchObject({ currentVersion: "1.4", headerInSync: true });
+    expect(history.versions.map((v: { version: string }) => v.version)).toEqual(["1.3", "1.4"]);
+    expect((await (await call("/versions?limit=1")).json()).versions).toHaveLength(1);
+    expect((await call("/versions?limit=0")).status).toBe(400);
+    expect(events.map((e) => e.event)).toEqual(["edit_proposed", "version_backfilled", "version_bumped", "edit_applied"]);
+
+    await call("/reversions", "POST", { editId: applied.editId });
+    expect(await current()).toBe(TEMPLATED);
+  });
+
+  it("bumps the major number when the edit rewrites a fifth of the document or more", async () => {
+    await useTemplated();
+    const applied = await edit("Second user para.", "Rewritten.");
+    expect(applied).toMatchObject({ version: "2.0", bump: "major" });
+    expect(applied.changedShare).toBeGreaterThan(0.2);
+    expect(await current()).toContain("| Edited a block | 2. Two | major (");
+  });
+
+  it("keeps the Versions section out of reach of ordinary edits", async () => {
+    await useTemplated();
+    await edit("First user para.", "First member para.");
+    const { blockId, contentHash } = await blockOf("| Version | Date");
+    expect((await propose({ kind: "block", blockId }, "x", contentHash)).status).toBe(400);
+    expect((await propose({ kind: "section", blockId: "b0" }, "x", contentHash)).status).toBe(400);
+
+    prompts.length = 0;
+    const op = JSON.stringify([{ blockId, kind: "delete" }]);
+    answers.push(op, op);
+    expect((await propose({ kind: "scattered" }, "x", contentHash)).status).toBe(502);
+    expect(prompts[0]).not.toContain("| Version | Date");
+    expect(prompts[1]).toContain("maintained automatically");
+  });
+
+  it("still saves the edit when versioning fails, and says why", async () => {
+    const foreign = `${TEMPLATED}\n## Versions\n\n| Release | Node |\n|---|---|\n| 1 | 20 |\n`;
+    await fetch(`${base}/api/docs/${docId}`, { method: "PUT", headers: json, body: JSON.stringify({ markdown: foreign }) });
+    const applied = await edit("First user para.", "Changed.");
+    expect(applied.versionError).toMatch(/other columns/);
+    expect(await current()).toBe(foreign.replace("First user para.", "Changed."));
+    expect(events.map((e) => e.event)).toContain("edit_version_write_failed");
+  });
+
   it("serves nothing when the feature flag is off", async () => {
     const off = createApp({ store: createDocStore(dir), runAgent, staticDir: dir, agentName: "claude", surgicalEdits: false });
     await new Promise<void>((r) => off.listen(0, "127.0.0.1", r));

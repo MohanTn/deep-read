@@ -14,6 +14,8 @@ const FENCE = /^\s*(`{3,}|~{3,})/;
 const SECTION = /^##[ \t]+(.+?)[ \t]*$/;
 /** Sections a later step may append, such as the References list deep research builds. */
 const ALLOWED_EXTRA = new Set(["References"]);
+/** Documents written before version history join it on their next edit, so they may lack the section. */
+const OPTIONAL = new Set(["Versions"]);
 
 export function parseTemplate(id: string, raw: string): Template {
   const match = raw.match(FRONT_MATTER);
@@ -69,7 +71,7 @@ export function checkDocument(markdown: string, template: Template): string[] {
   const expected = sectionsOf(template.body);
   const actual = sectionsOf(markdown);
   const problems: string[] = [];
-  for (const s of expected) if (!actual.includes(s)) problems.push(`Missing section: ## ${s}`);
+  for (const s of expected) if (!actual.includes(s) && !OPTIONAL.has(s)) problems.push(`Missing section: ## ${s}`);
   for (const s of actual) if (!expected.includes(s) && !ALLOWED_EXTRA.has(s)) problems.push(`Section not in the template: ## ${s}`);
   const present = actual.filter((s) => expected.includes(s));
   const wanted = expected.filter((s) => present.includes(s));

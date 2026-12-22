@@ -20,7 +20,19 @@ export type Doc = {
   template?: string;
 };
 export type DocSummary = Pick<Doc, "id" | "title" | "updatedAt" | "template">;
-export type AskMode = "ask" | "simplify" | "merge" | "start" | "research";
+export const STATUSES = ["draft", "in-review", "approved", "done"] as const;
+export type Status = (typeof STATUSES)[number];
+export type DocStatus = { path: string; status: Status; statusChangedAt: string };
+export type StatusChange = {
+  id: string;
+  fromStatus: Status | null;
+  toStatus: Status;
+  actor: string;
+  source: "reader" | "api" | "backfill";
+  createdAt: string;
+};
+
+export type AskMode ="ask" | "simplify" | "merge" | "start" | "research";
 export type Health = { ok: boolean; agent: string; model?: string; version?: string };
 /** A predefined document skeleton the start mode fills in. `short` is the sidebar tag, such as "PRD". */
 export type TemplateSummary = { id: string; name: string; short: string; description: string };
@@ -65,6 +77,17 @@ export type EditProposal = {
   notes: string[];
 };
 
+/** The version fields are absent for documents without version history. */
+export type AppliedEdit = {
+  contentHash: string;
+  version?: string;
+  previousVersion?: string;
+  bump?: "major" | "minor";
+  changedShare?: number;
+  /** Set when the edit was saved but its version bookkeeping failed. */
+  versionError?: string;
+};
+
 export const ERROR_MARKER = "[deep-read error]";
 
 /** The server's `{ error }` message when there is one, else the status and raw body. */
@@ -107,12 +130,36 @@ export const api = {
   proposeEdit: (id: string, baseHash: string, instruction: string, target: EditTarget) =>
     fetch(`/api/docs/${id}/edits`, send("POST", { baseHash, instruction, target })).then((r) => json<EditProposal>(r)),
   applyEdit: (id: string, editId: string) =>
-    fetch(`/api/docs/${id}/edits/${editId}/applications`, send("POST", {})).then((r) => json<{ contentHash: string }>(r)),
+    fetch(`/api/docs/${id}/edits/${editId}/applications`, send("POST", {})).then((r) => json<AppliedEdit>(r)),
   discardEdit: (id: string, editId: string) => fetch(`/api/docs/${id}/edits/${editId}`, send("DELETE")).then((r) => json<unknown>(r)),
   revertEdit: (id: string, editId: string) =>
     fetch(`/api/docs/${id}/reversions`, send("POST", { editId })).then((r) => json<{ contentHash: string }>(r)),
   health: () => fetch("/api/health").then((r) => json<Health>(r)),
   listTemplates: () => fetch("/api/templates").then((r) => json<TemplateSummary[]>(r)),
+
+  /** The status of every document, following the pages. */
+  async listStatuses(): Promise<DocStatus[]> {
+    const all: DocStatus[] = [];
+    let cursor: string | null = null;
+    do {
+      const query: string = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
+      const page: { documents: DocStatus[]; nextCursor: string | null } = await fetch(`/api/v1/documents?limit=200${query}`).then((r) =>
+        json<{ documents: DocStatus[]; nextCursor: string | null }>(r),
+      );
+      all.push(...page.documents);
+      cursor = page.nextCursor;
+    } while (cursor);
+    return all;
+  },
+  getStatus: (id: string) => fetch(`/api/v1/documents/${id}/status`).then((r) => json<DocStatus>(r)),
+  setStatus: (id: string, status: Status, expectedStatus: Status) =>
+    fetch(`/api/v1/documents/${id}/status`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", "x-deep-read-source": "reader" },
+      body: JSON.stringify({ status, expectedStatus }),
+    }).then((r) => json<DocStatus>(r)),
+  statusHistory: (id: string) =>
+    fetch(`/api/v1/documents/${id}/status-history`).then((r) => json<{ history: StatusChange[] }>(r)),
 
   async saveAs(id: string, path: string, overwrite = false): Promise<Doc> {
     const res = await fetch(`/api/docs/${id}/save-as`, send("POST", { path, overwrite }));

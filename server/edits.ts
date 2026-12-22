@@ -12,9 +12,11 @@ import {
   splitSource,
   SpliceError,
   structureProblems,
+  type Edit,
   type Operation,
   type SourceBlock,
 } from "./splice.ts";
+import { isVersioned, MAJOR_SHARE, readVersions, recordVersion, versionsRange, type Bump } from "./versions.ts";
 
 export type EditStatus = "proposed" | "applied" | "discarded" | "reverted";
 export type TargetKind = "block" | "section" | "scattered";
@@ -62,7 +64,21 @@ export type EditEvent = { event: string; docId: string; editId?: string; [key: s
 
 type Revision = { editId: string; previousContent: string; appliedHash: string };
 
-type Stored = Proposal & { docId: string; operationsRaw: Operation[]; appliedHash?: string };
+/** What apply answers. The version fields are absent for documents that are not versioned. */
+export type Applied = {
+  editId: string;
+  status: EditStatus;
+  contentHash: string;
+  version?: string;
+  previousVersion?: string;
+  bump?: Bump;
+  changedShare?: number;
+  scope?: string;
+  /** Set when the edit was saved but its version bookkeeping failed. */
+  versionError?: string;
+};
+
+type Stored = Proposal & { docId: string; operationsRaw: Operation[]; summary: string; applied?: Applied };
 
 type Deps = {
   store: DocStore;
@@ -81,6 +97,25 @@ const NEIGHBOURS = 1;
 function unfence(text: string): string {
   const match = text.trim().match(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```$/);
   return (match ? match[1] : text).trim();
+}
+
+const SUMMARY_LINE = /^SUMMARY:[ \t]*(.*)$/;
+
+/** Takes the closing `SUMMARY:` line, which describes the change for the version history, off the answer. */
+function splitSummary(text: string): { rest: string; summary: string } {
+  const lines = text.trim().split("\n");
+  let summary = "";
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const match = lines[i].match(SUMMARY_LINE);
+    if (match) {
+      summary = match[1].trim();
+      lines.splice(i, 1);
+      break;
+    }
+    // Only blank, NOTE and closing fence lines may follow it, so document text is never taken.
+    if (!/^(\s*|NOTE:.*|```)$/.test(lines[i])) break;
+  }
+  return { rest: lines.join("\n"), summary };
 }
 
 /** Splits `NOTE:` lines the model adds about related sections from the replacement text. */
@@ -177,14 +212,25 @@ export function createEditService({ store, runAgent, maxRevisions = 20, attempts
     });
   }
 
+  type Parsed = { operations: Operation[]; notes: string[]; summary: string; problems: string[] };
+
   /** Turns the model's answer into operations and checks them against the base source. Throws SpliceError. */
-  function operationsFrom(source: string, target: Target, answer: string): { operations: Operation[]; notes: string[]; problems: string[] } {
+  function operationsFrom(source: string, target: Target, answer: string): Parsed {
     if (target.kind === "scattered") {
-      const { operations, problems } = parseOperations(answer);
-      return { operations, notes: [], problems };
+      // A raw newline cannot sit inside a JSON string, so a line starting SUMMARY: is never part of the array.
+      let summary = "";
+      const json = answer.replace(/^SUMMARY:[ \t]*(.*)$/m, (_, text: string) => ((summary = text.trim()), ""));
+      const { operations, problems } = parseOperations(json);
+      const locked = versionsRange(source);
+      const inside = new Set(locked ? splitSource(source).filter((b) => b.start >= locked.start && b.end <= locked.end).map((b) => b.id) : []);
+      if (operations.some((op) => inside.has(op.blockId))) problems.push("The Versions section is maintained automatically, do not change it.");
+      return { operations, notes: [], summary, problems };
     }
-    const { body, notes } = splitNotes(unfence(answer));
-    if (!body) return { operations: [], notes, problems: ["The replacement is empty."] };
+    const outer = splitSummary(answer);
+    const inner = splitSummary(unfence(outer.rest));
+    const summary = outer.summary || inner.summary;
+    const { body, notes } = splitNotes(inner.rest);
+    if (!body) return { operations: [], notes, summary, problems: ["The replacement is empty."] };
     const blocks = splitSource(source);
     const problems: string[] = [];
     if (target.kind === "section") {
@@ -194,16 +240,19 @@ export function createEditService({ store, runAgent, maxRevisions = 20, attempts
       problems.push("A code fence is left open.");
     }
     const span = target.kind === "section" ? "section" : "block";
-    return { operations: [{ blockId: target.blockId, kind: "replace", newText: body, span }], notes, problems };
+    return { operations: [{ blockId: target.blockId, kind: "replace", newText: body, span }], notes, summary, problems };
   }
 
   /** Runs the model with one retry. Returns operations that already resolve cleanly against `source`. */
   async function ask(source: string, target: Target, instruction: string) {
     const blocks = splitSource(source);
+    // Scattered edits are not shown the history, so the model cannot rewrite it.
+    const locked = target.kind === "scattered" ? versionsRange(source) : null;
+    const visible = locked ? blocks.filter((b) => b.start < locked.start || b.end > locked.end) : blocks;
     let problems: string[] | undefined;
     for (let attempt = 0; attempt < attempts; attempt++) {
       let answer = "";
-      await runAgent(promptFor(source, blocks, target, instruction, problems), (chunk) => (answer += chunk), new AbortController().signal);
+      await runAgent(promptFor(source, visible, target, instruction, problems),(chunk) => (answer += chunk), new AbortController().signal);
       const parsed = operationsFrom(source, target, answer);
       problems = parsed.problems;
       if (problems.length === 0) {
@@ -217,6 +266,19 @@ export function createEditService({ store, runAgent, maxRevisions = 20, attempts
       }
     }
     throw new EditError("MODEL_OUTPUT_INVALID", "The model did not return a usable edit.", problems);
+  }
+
+  /** The nearest heading above each place the edit touches, or "whole document" when they differ. */
+  function scopeOf(source: string, operations: Operation[]): string {
+    const blocks = splitSource(source);
+    const scopes = new Set(
+      operations.map((op) => {
+        const at = blocks.findIndex((b) => b.id === op.blockId);
+        const heading = blocks.slice(0, at + 1).reverse().find((b) => b.type === "heading");
+        return heading ? source.slice(heading.start, heading.end).replace(/^#+[ \t]*|[ \t]+#+$/g, "") : "";
+      }),
+    );
+    return scopes.size === 1 ? [...scopes][0] || "whole document" : "whole document";
   }
 
   function checkTarget(target: unknown): Target {
@@ -263,6 +325,11 @@ export function createEditService({ store, runAgent, maxRevisions = 20, attempts
         if (target.kind === "section" && block.type !== "heading") {
           throw new EditError("VALIDATION_FAILED", "Target is invalid", ["target.blockId: a section target must be a heading"]);
         }
+        const range = target.kind === "section" ? sectionRange(blocks, block.id) : block;
+        const locked = versionsRange(doc.markdown);
+        if (locked && range.start < locked.end && range.end > locked.start) {
+          throw new EditError("VALIDATION_FAILED", "The Versions table is maintained automatically and cannot be edited.");
+        }
       }
       if (running.has(docId)) throw new EditError("RATE_LIMITED", "A proposal is already in progress for this document.");
       running.add(docId);
@@ -293,6 +360,7 @@ export function createEditService({ store, runAgent, maxRevisions = 20, attempts
           operations,
           operationsRaw: result.operations,
           notes: result.notes,
+          summary: result.summary,
         };
         edits.set(editId, stored);
         emit({
@@ -311,29 +379,83 @@ export function createEditService({ store, runAgent, maxRevisions = 20, attempts
       }
     },
 
-    async apply(docId: string, editId: string): Promise<{ editId: string; status: EditStatus; contentHash: string }> {
+    async apply(docId: string, editId: string): Promise<Applied> {
       const stored = lookup(docId, editId);
-      if (stored.status === "applied" && stored.appliedHash) return { editId, status: "applied", contentHash: stored.appliedHash };
+      if (stored.status === "applied" && stored.applied) return stored.applied;
       if (stored.status !== "proposed") throw new EditError("CONFLICT", `Proposal was ${stored.status}`);
+      const started = Date.now();
       const doc = await load(docId);
       if (hashOf(doc.markdown) !== stored.baseHash) throw new EditError("CONFLICT", "The document changed, propose again.");
       let next: string;
+      let resolved: Edit[];
       try {
-        const resolved = resolveEdits(doc.markdown, stored.operationsRaw);
+        resolved = resolveEdits(doc.markdown, stored.operationsRaw);
         next = applyEdits(doc.markdown, resolved);
         if (!outsideRangesUnchanged(doc.markdown, next, resolved)) throw new EditError("INTERNAL", "Splice would change text outside the target.");
       } catch (err) {
         if (err instanceof SpliceError) throw new EditError("INTERNAL", err.message);
         throw err;
       }
-      await store.update(docId, next);
-      const appliedHash = hashOf(next);
+
+      // Bookkeeping never blocks the edit: on failure the spliced text is saved as it is and the failure reported.
+      let version: Partial<Applied> = {};
+      try {
+        if (isVersioned(doc.markdown, !!doc.template)) {
+          const scope = scopeOf(doc.markdown, stored.operationsRaw);
+          const fallback = stored.targetKind === "scattered" ? "Edited several places" : `Edited a ${stored.targetKind}`;
+          const recorded = recordVersion(doc.markdown, next, { summary: stored.summary || fallback, scope, at: new Date(), updatedAt: doc.updatedAt });
+          next = recorded.markdown;
+          const { version: to, previousVersion, bump, changedShare } = recorded;
+          version = { version: to, previousVersion, bump, changedShare, scope };
+          if (recorded.backfilled) {
+            emit({ event: "version_backfilled", docId, previousHeaderValue: recorded.unreadHeader ?? previousVersion, baselineVersion: previousVersion });
+          }
+          emit({ event: "version_bumped", docId, previousVersion, version: to, bump, changedShare, ruleThreshold: MAJOR_SHARE });
+        }
+      } catch (err) {
+        version = { versionError: err instanceof Error ? err.message : String(err) };
+        emit({ event: "edit_version_write_failed", docId, editId, reason: version.versionError });
+      }
+
+      // The store may adjust what it saves, such as the header status row, so hash what was saved.
+      const saved = await store.update(docId, next);
+      const appliedHash = hashOf(saved?.markdown ?? next);
       stored.status = "applied";
-      stored.appliedHash = appliedHash;
+      stored.applied = { editId, status: "applied", contentHash: appliedHash, ...version };
       const list = [...(revisions.get(docId) ?? []), { editId, previousContent: doc.markdown, appliedHash }];
       revisions.set(docId, list.slice(-maxRevisions));
-      emit({ event: "edit_applied", docId, editId, operationCount: stored.operationsRaw.length, outsideRangeChanged: false });
-      return { editId, status: "applied", contentHash: appliedHash };
+      emit({
+        event: "edit_applied",
+        docId,
+        editId,
+        operationCount: stored.operationsRaw.length,
+        outsideRangeChanged: false,
+        ranges: resolved.map((e) => [e.start, e.end]),
+        replacedChars: resolved.reduce((n, e) => n + (e.end - e.start), 0),
+        insertedChars: resolved.reduce((n, e) => n + e.text.length, 0),
+        ...version,
+        durationMs: Date.now() - started,
+      });
+      return stored.applied;
+    },
+
+    /** The version history the document records about itself. */
+    async versions(docId: string, limit?: string | null) {
+      if (limit !== null && limit !== undefined && !/^[1-9]\d*$/.test(limit)) {
+        throw new EditError("VALIDATION_FAILED", "limit is invalid", ["limit: a positive integer"]);
+      }
+      const doc = await load(docId);
+      let history: ReturnType<typeof readVersions>;
+      try {
+        history = readVersions(doc.markdown);
+      } catch (err) {
+        if (err instanceof SpliceError) throw new EditError("INTERNAL", err.message);
+        throw err;
+      }
+      if (!history.headerInSync) {
+        emit({ event: "version_header_desync_detected", docId, headerValue: history.currentVersion, newestRowVersion: history.versions.at(-1)?.version });
+      }
+      return { docId, ...history, versions: limit ? history.versions.slice(-Number(limit)) : history.versions };
     },
 
     discard(docId: string, editId: string): { editId: string; status: EditStatus } {
@@ -350,12 +472,12 @@ export function createEditService({ store, runAgent, maxRevisions = 20, attempts
       if (!revision) throw new EditError("NOT_FOUND", "No revision exists for the edit");
       const doc = await load(docId);
       if (hashOf(doc.markdown) !== revision.appliedHash) throw new EditError("CONFLICT", "A later change would be overwritten.");
-      await store.update(docId, revision.previousContent);
+      const restored = await store.update(docId, revision.previousContent);
       revisions.set(docId, (revisions.get(docId) ?? []).filter((r) => r !== revision));
       const stored = edits.get(editId);
       if (stored) stored.status = "reverted";
       emit({ event: "edit_reverted", docId, editId });
-      return { editId, status: "reverted", contentHash: hashOf(revision.previousContent) };
+      return { editId, status: "reverted", contentHash: hashOf(restored?.markdown ?? revision.previousContent) };
     },
   };
 }

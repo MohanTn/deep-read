@@ -149,6 +149,33 @@ export const MutedCell = styled.td`
   }
 `;
 
+export const FilterRow = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+`;
+
+export const FilterButton = styled.button<{ $pressed: boolean }>`
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px 2px 2px;
+  border: 1px solid ${({ theme, $pressed }) => ($pressed ? theme.colors.accent : "transparent")};
+  border-radius: ${({ theme }) => theme.radiusPop};
+  background: ${({ theme, $pressed }) => ($pressed ? theme.colors.selectedBg : "transparent")};
+  color: ${({ theme }) => theme.colors.text};
+  font-size: 11px;
+  cursor: pointer;
+`;
+
+export const FilterCount = styled.span`
+  margin-left: auto;
+  color: ${({ theme }) => theme.colors.textFaint};
+  font-size: 12px;
+`;
+
 export const Empty = styled.p`
   color: ${({ theme }) => theme.colors.textFainter};
   font-size: 12px;

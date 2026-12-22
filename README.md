@@ -59,7 +59,9 @@ deep-read open draft.md --template prd           # refuses to open until the doc
 | `DEEPREAD_AGENT` | `claude` | `claude`, `pi` or `copilot` |
 | `DEEPREAD_MODEL` | agent default | Passed as `--model` |
 | `DEEPREAD_PORT` | `4777` | Server port |
-| `DEEPREAD_HOME` | `~/.deep-read` | Documents (with version history) and `server.log` |
+| `DEEPREAD_HOME` | `~/.deep-read` | Documents (with version history), `metadata.json` (document statuses) and `server.log` |
+| `DEEPREAD_DOCUMENT_STATUS` | on | `off` hides document status and its `/api/v1` endpoints |
+| `DEEPREAD_STATUS_HEADER_SYNC` | on | `off` stops status changes from rewriting the `Status` row in documents |
 
 ## Reading flow
 

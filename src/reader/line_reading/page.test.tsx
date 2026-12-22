@@ -47,19 +47,20 @@ describe("Line reading mode", () => {
     expect(await screen.findByText(KEYS_HINT)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Line reading" })).toHaveAttribute("aria-pressed", "true");
 
+    // The page, the enlarged copy and the spoken announcement: three of the focused sentence.
     // The sentence wraps over two rows but is one stop, so one key press finishes it.
     await user.keyboard("{ArrowDown}");
-    expect(screen.getAllByText("TCP uses a sliding window.")).toHaveLength(2);
+    expect(screen.getAllByText("TCP uses a sliding window.")).toHaveLength(3);
     await user.keyboard("{ArrowDown}");
-    expect(screen.getAllByText("UDP does not.")).toHaveLength(2);
+    expect(screen.getAllByText("UDP does not.")).toHaveLength(3);
     await user.keyboard("{ArrowUp}");
-    expect(screen.getAllByText("TCP uses a sliding window.")).toHaveLength(2);
+    expect(screen.getAllByText("TCP uses a sliding window.")).toHaveLength(3);
 
     await user.keyboard("{End}");
-    expect(screen.getAllByText("UDP does not.")).toHaveLength(2);
+    expect(screen.getAllByText("UDP does not.")).toHaveLength(3);
     await user.keyboard("{ArrowDown}");
     expect(within(screen.getByRole("status")).getByText("End of document")).toBeInTheDocument();
-    expect(screen.getAllByText("UDP does not.")).toHaveLength(2);
+    expect(screen.getAllByText("UDP does not.")).toHaveLength(3);
 
     await user.keyboard("{Home}");
     expect(screen.queryByText("UDP does not.", { selector: "p[class]" })).toBeNull();
@@ -120,5 +121,27 @@ describe("Line reading mode", () => {
     await user.keyboard("{Shift>}R{/Shift}");
     expect(await screen.findByText("Nothing to read here")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: "Line reading" })).toHaveAttribute("aria-pressed", "false"));
+  });
+
+  it("reads a three sentence paragraph and a whole list in one press each, without touching the page", async () => {
+    Object.assign(WORD_TOPS, { "First.": 40, "Second.": 64, "Third.": 88, Alpha: 130, Beta: 160, Gamma: 190 });
+    vi.spyOn(api, "getDoc").mockResolvedValue({ ...doc, markdown: "# Networking\n\nFirst. Second. Third.\n\n- Alpha\n- Beta\n- Gamma\n" });
+    const user = userEvent.setup();
+    renderWithTheme(<DocumentView docId="abc" />);
+    const paragraph = await screen.findByText("First. Second. Third.");
+    const article = paragraph.closest("article")!;
+    const before = [article.getAttribute("style"), article.className];
+
+    await user.keyboard("{Shift>}R{/Shift}");
+    expect(article.getAttribute("style")).toBe(before[0]);
+    const enlarged = () => document.querySelector<HTMLElement>("[inert]")!;
+    await user.keyboard("{ArrowDown}");
+    expect(enlarged()).toHaveTextContent("First. Second. Third.");
+    await user.keyboard("{ArrowDown}");
+    expect([...enlarged().querySelectorAll("ul > li")].map((li) => li.textContent)).toEqual(["Alpha", "Beta", "Gamma"]);
+    await user.keyboard("{ArrowUp}");
+    expect(enlarged()).toHaveTextContent("First. Second. Third.");
+    await user.keyboard("{Escape}");
+    expect([article.getAttribute("style"), article.className]).toEqual(before);
   });
 });

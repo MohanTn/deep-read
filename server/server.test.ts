@@ -45,7 +45,11 @@ describe("templates", () => {
     for (const t of all) {
       expect(t.description).not.toBe("");
       expect(sectionsOf(t.body).length).toBeGreaterThan(5);
-      expect(sectionsOf(t.body).every((s, i) => s.startsWith(`${i + 1}. `))).toBe(true);
+      // Every template carries the version history first, then its numbered sections.
+      const [history, ...numbered] = sectionsOf(t.body);
+      expect(history).toBe("Versions");
+      expect(numbered.every((s, i) => s.startsWith(`${i + 1}. `))).toBe(true);
+      expect(t.body).toContain("| Version | Date | Change | Scope | Bump |");
     }
     expect(sectionsOf((await loadTemplate("prd"))!.body)).toEqual(expect.arrayContaining(["8. Data schema", "9. API design"]));
   });

@@ -11,6 +11,19 @@ export function splitBlocks(markdown: string): Block[] {
     .map((token, index) => ({ index, raw: token.raw.trim(), token }));
 }
 
+/**
+ * Render keys that follow a block's content, not its position. Adding text above a block then leaves it mounted,
+ * so diagrams are not drawn again and the page does not jump.
+ */
+export function blockKeys(blocks: Block[]): string[] {
+  const seen = new Map<string, number>();
+  return blocks.map(({ raw }) => {
+    const nth = seen.get(raw) ?? 0;
+    seen.set(raw, nth + 1);
+    return `${nth}:${raw}`;
+  });
+}
+
 export function joinBlocks(raws: string[]): string {
   return raws.map((r) => r.trim()).filter(Boolean).join("\n\n") + "\n";
 }

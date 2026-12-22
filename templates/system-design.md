@@ -9,13 +9,19 @@ order: 2
 | Field | Value |
 |---|---|
 | Document type | System design |
-| Status | {{Draft / In review / Approved}} |
-| Version | {{0.1}} |
+| Status | Draft |
+| Version | 0.1 |
 | Author | {{Author}} |
 | Reviewers | {{Names or teams}} |
 | Last updated | {{YYYY-MM-DD}} |
 
 > **Summary.** {{3 to 5 sentences: what is being built, why, and the core architectural decision.}}
+
+## Versions
+
+| Version | Date | Change | Scope | Bump |
+|---|---|---|---|---|
+| 0.1 | {{YYYY-MM-DD}} | Initial draft | whole document | - |
 
 ## 1. Context and problem
 

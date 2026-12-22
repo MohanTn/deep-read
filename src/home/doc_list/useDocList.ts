@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { t } from "../../I18n";
-import { api, type AskBody, type DocSummary, type TemplateSummary } from "../../lib/api";
+import { api, STATUSES, type AskBody, type DocSummary, type Status, type TemplateSummary } from "../../lib/api";
+import { track } from "../../lib/track";
 import { navigate } from "../../useHashRoute";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -25,8 +26,15 @@ export function useDocList() {
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState("");
 
+  /** Status by document id. Null when status tracking is off, which hides badges and the filter. */
+  const [statuses, setStatuses] = useState<ReadonlyMap<string, Status> | null>(null);
+  const [filter, setFilter] = useState<readonly Status[]>([]);
+  const mountedAt = useRef(performance.now());
+  const filteredAt = useRef<number | null>(null);
+
   useEffect(() => {
     api.listDocs().then(setDocs, (e: Error) => setError(e.message));
+    api.listStatuses().then((list) => setStatuses(new Map(list.map((s) => [s.path, s.status]))), () => setStatuses(null));
     // Without templates the topic is written free-form.
     api.listTemplates().then(setTemplates, () => setTemplates([]));
   }, []);
@@ -50,8 +58,47 @@ export function useDocList() {
     }
   };
 
+  const statusOf = (id: string): Status => statuses?.get(id) ?? "draft";
+  const matching = (wanted: readonly Status[]) => docs.filter((d) => !wanted.length || wanted.includes(statusOf(d.id)));
+  const countsNow = () => Object.fromEntries(STATUSES.map((s) => [s, matching([s]).length])) as Record<Status, number>;
+  const counts = countsNow();
+
+  useEffect(() => {
+    if (!statuses || !docs.length) return;
+    track("document_list_rendered", {
+      documentCount: docs.length,
+      counts: countsNow(),
+      filterApplied: filter.length > 0,
+      renderMs: Math.round(performance.now() - mountedAt.current),
+    });
+    // Once per loaded list. Filter changes have their own event.
+  }, [statuses, docs]);
+
+  const toggleFilter = (status: Status) => {
+    const next = filter.includes(status) ? filter.filter((s) => s !== status) : [...filter, status];
+    setFilter(next);
+    filteredAt.current = next.length ? performance.now() : null;
+    track("document_status_filter_applied", { statuses: next, resultCount: matching(next).length });
+  };
+
+  const open = (id: string) => {
+    if (filteredAt.current !== null) {
+      track("document_status_filter_applied", {
+        statuses: filter,
+        resultCount: matching(filter).length,
+        timeToFirstOpenMs: Math.round(performance.now() - filteredAt.current),
+      });
+    }
+    navigate({ name: "doc", id });
+  };
+
   return {
-    docs: docs.map((d) => ({ ...d, templateName: nameOf(d.template), updated: formatUpdated(d.updatedAt) })),
+    docs: matching(filter).map((d) => ({ ...d, templateName: nameOf(d.template), updated: formatUpdated(d.updatedAt), status: statusOf(d.id) })),
+    total: docs.length,
+    showStatus: statuses !== null,
+    filter,
+    counts,
+    toggleFilter,
     templates,
     template,
     setTemplate,
@@ -60,6 +107,6 @@ export function useDocList() {
     draft,
     error,
     startTopic,
-    open: (id: string) => navigate({ name: "doc", id }),
+    open,
   };
 }

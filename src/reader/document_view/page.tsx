@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, useCallback } from "react";
 import AppShell from "../../components/app_shell/page";
 import {
   Button, Chip, Count, Dot, HeaderTitle, InfoList, SectionBody, SectionHeader, SectionTitle, Sep, SideSection, Status,
@@ -6,8 +6,11 @@ import {
 import MarkdownBlock from "../../components/markdown_block/page";
 import { t } from "../../I18n";
 import type { Verdict } from "../../lib/api";
+import { blockKeys } from "../../lib/blocks";
 import ChatPanel from "../chat_panel/page";
 import EditPanel from "../edit_panel/page";
+import type { EditScope } from "../edit_panel/types";
+import { usePanelPlacement } from "../edit_panel/usePanelPlacement";
 import EvidenceCard from "../evidence_card/page";
 import { useEvidence } from "../evidence_card/useEvidence";
 import ExportMenu from "../export_menu/page";
@@ -16,9 +19,10 @@ import { useLineReading } from "../line_reading/useLineReading";
 import Outline from "../outline/page";
 import ResearchBanner from "../research_banner/page";
 import SelectionToolbar from "../selection_toolbar/page";
+import StatusControl from "../status_control/page";
 import TextSettings from "../text_settings/page";
 import { useTextSettings } from "../text_settings/useTextSettings";
-import { Article, CheckLabel, Message, SourceEditor, VerdictCount, Viewport } from "./styledComponents";
+import { Article, CheckLabel, Message, Sheet, SourceEditor, VerdictCount, Viewport } from "./styledComponents";
 import { useDocumentView } from "./useDocumentView";
 
 type Props = { docId: string };
@@ -37,6 +41,30 @@ export default function DocumentView({ docId }: Props) {
     enabled: view.draft === null,
     layoutKey: `${text.scale}:${text.font}:${renderKey}`,
   });
+  const { contentRef, editAnchor } = view;
+  const panelKey = `${text.scale}:${text.font}:${[...view.hidden].join(",")}:${view.draft === null}:${doc?.markdown ?? ""}`;
+  const { place, focusPassage } = usePanelPlacement(contentRef, editAnchor, panelKey, text.scale);
+  /** Marks what the chosen scope covers, again whenever the blocks are rendered anew. */
+  const highlight = useCallback(
+    (scope: EditScope) => {
+      if (!editAnchor) return () => {};
+      const whole = scope === "section" && editAnchor.headingIndex !== null;
+      const from = whole ? editAnchor.headingIndex! : editAnchor.blockIndex;
+      const to = whole ? (editAnchor.sectionEnd ?? from) : from;
+      const marked = [...(contentRef.current?.querySelectorAll<HTMLElement>("[data-block-index]") ?? [])].filter((el) => {
+        const index = Number(el.dataset.blockIndex);
+        return index >= from && index <= to;
+      });
+      marked.forEach((el) => (el.dataset.editTarget = ""));
+      return () => marked.forEach((el) => delete el.dataset.editTarget);
+    },
+    // panelKey stands for the rendered blocks the marks are put on.
+    [editAnchor, contentRef, panelKey],
+  );
+  const closeEdit = () => {
+    focusPassage();
+    view.closeEdit();
+  };
 
   if (view.missing || !doc) {
     return (
@@ -47,6 +75,7 @@ export default function DocumentView({ docId }: Props) {
   }
 
   const sectionKeys = new Set(view.sections.filter((h) => h.end > h.index).map((h) => h.key));
+  const keys = blockKeys(view.blocks);
   const editing = view.draft !== null;
 
   const title = (
@@ -58,6 +87,7 @@ export default function DocumentView({ docId }: Props) {
           {view.template.name}
         </Chip>
       )}
+      <StatusControl docId={docId} onDocChanged={view.replaceDoc} />
       {view.saving && <Status>{t.reader.saving}</Status>}
     </>
   );
@@ -143,37 +173,49 @@ export default function DocumentView({ docId }: Props) {
       onInsertPassageNote={view.insertNote}
       onApplyDocument={view.applyDocument}
       onInsertDocumentNote={view.insertDocumentNote}
+      zoom={text.chat}
     />
   );
 
   const page = (
     <Viewport data-reader-viewport>
-      {view.editAnchor && <EditPanel docId={docId} anchor={view.editAnchor} onDocChanged={view.replaceDoc} onClose={view.closeEdit} />}
-      <Article
-        $scale={text.scale}
-        $font={text.font}
-        $dim={reading.active}
-        $column={reading.column}
-        ref={view.contentRef}
-        onMouseUp={view.handleMouseUp}
-        {...evidence.handlers}
-      >
-        {editing ? (
-          <SourceEditor aria-label={t.reader.edit} value={view.draft ?? ""} onChange={(e) => view.setDraft(e.target.value)} />
-        ) : (
-          view.blocks
-            .filter((b) => !view.hidden.has(b.index))
-            .map((b) => (
-              <MarkdownBlock
-                key={`${b.index}:${b.raw}`}
-                block={b}
-                collapsible={sectionKeys.has(b.raw)}
-                collapsed={view.collapsed.has(b.raw)}
-                onToggle={view.toggleSection}
-              />
-            ))
+      <Sheet $gutter={place.mode === "anchored"}>
+        {editAnchor && (
+          <EditPanel
+            key={editAnchor.id}
+            docId={docId}
+            anchor={editAnchor}
+            place={place}
+            highlight={highlight}
+            onDocChanged={view.replaceDoc}
+            onClose={closeEdit}
+          />
         )}
-      </Article>
+        <Article
+          $scale={text.scale}
+          $font={text.font}
+          $dim={reading.active}
+          ref={view.contentRef}
+          onMouseUp={view.handleMouseUp}
+          {...evidence.handlers}
+        >
+          {editing ? (
+            <SourceEditor aria-label={t.reader.edit} value={view.draft ?? ""} onChange={(e) => view.setDraft(e.target.value)} />
+          ) : (
+            view.blocks
+              .filter((b) => !view.hidden.has(b.index))
+              .map((b) => (
+                <MarkdownBlock
+                  key={keys[b.index]}
+                  block={b}
+                  collapsible={sectionKeys.has(b.raw)}
+                  collapsed={view.collapsed.has(b.raw)}
+                  onToggle={view.toggleSection}
+                />
+              ))
+          )}
+        </Article>
+      </Sheet>
       <LineReadingView reading={reading} container={view.contentRef} scale={text.scale} font={text.font} />
       {/* No selection edits while research runs, accepting it would overwrite them. */}
       {view.selection && !view.researching && (

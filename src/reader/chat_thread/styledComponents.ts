@@ -1,6 +1,9 @@
 import styled from "styled-components";
 import { Button } from "../../components/app_shell/styledComponents";
 
+/** A message text size, following the chat zoom control. */
+const chatPx = (px: number) => `calc(${px}px * var(--chat-scale, 1))`;
+
 export const View = styled.section`
   display: flex;
   flex: 1;
@@ -17,7 +20,7 @@ export const Scope = styled.div`
   gap: 6px;
   padding: 8px 12px 0;
   color: ${({ theme }) => theme.colors.textFaintest};
-  font-size: 11px;
+  font-size: ${chatPx(11)};
   b {
     color: ${({ theme }) => theme.colors.textMuted};
     font-weight: 600;
@@ -50,7 +53,7 @@ export const Quote = styled.blockquote`
   border-radius: 0 ${({ theme }) => theme.radius} ${({ theme }) => theme.radius} 0;
   background: ${({ theme }) => theme.colors.raisedBg};
   color: ${({ theme }) => theme.colors.textMuted};
-  font-size: 12px;
+  font-size: ${chatPx(12)};
 `;
 
 export const Thread = styled.div`
@@ -62,14 +65,14 @@ export const Thread = styled.div`
 
 /** One question and its answer. Answers render through the document renderer, scaled to 12px. */
 export const Turn = styled.div`
-  --reader-scale: 0.8;
+  --reader-scale: calc(0.8 * var(--chat-scale, 1));
   --reader-font: ${({ theme }) => theme.fonts.ui};
   margin-bottom: 8px;
   padding: 6px 8px;
   background: ${({ theme }) => theme.colors.raisedBg};
   border: 1px solid ${({ theme }) => theme.colors.borderSoft};
   border-radius: ${({ theme }) => theme.radius};
-  font-size: 12px;
+  font-size: ${chatPx(12)};
   line-height: 1.5;
   p {
     margin: 4px 0;
@@ -85,13 +88,13 @@ export const Question = styled.div`
 export const Muted = styled.p`
   margin: 4px 0;
   color: ${({ theme }) => theme.colors.textFainter};
-  font-size: 12px;
+  font-size: ${chatPx(12)};
 `;
 
 export const Hint = styled.p`
   margin: 8px 0;
   color: ${({ theme }) => theme.colors.textFainter};
-  font-size: 12px;
+  font-size: ${chatPx(12)};
 `;
 
 export const Suggestions = styled.div`
@@ -109,14 +112,14 @@ export const Suggestion = styled(Button).attrs({ $size: "small" as const })`
 export const ErrorText = styled.p`
   margin: 4px 0 8px;
   color: ${({ theme }) => theme.colors.bad};
-  font-size: 12px;
+  font-size: ${chatPx(12)};
   white-space: pre-wrap;
 `;
 
 export const PreviewHeading = styled.div`
   margin-bottom: 4px;
   color: ${({ theme }) => theme.colors.textMuted};
-  font-size: 11px;
+  font-size: ${chatPx(11)};
   font-weight: 600;
 `;
 
@@ -139,7 +142,7 @@ export const Input = styled.textarea`
   border: 1px solid ${({ theme }) => theme.colors.borderInput};
   border-radius: ${({ theme }) => theme.radius};
   background: ${({ theme }) => theme.colors.bg};
-  font-size: 12px;
+  font-size: ${chatPx(12)};
   resize: vertical;
   &:focus {
     outline: none;

@@ -7,12 +7,24 @@ export type LineStop = {
   blockIndex: number;
   /** Table row and code line number or media order within the block. */
   itemIndex?: number;
+  /** Table rows only, pixel widths that hold the columns still from step to step. */
+  columns?: number[];
   /** Text stops only, character range within the block's text. */
   startOffset?: number;
   endOffset?: number;
   /** Pixels from the top of the scrolling page, before magnification. */
   top: number;
   height: number;
+  /** The structural unit the stop belongs to, such as one paragraph, list, table or code block. */
+  unit: string;
+  /** Position within the unit. Stops sharing it are one item and stay together when it fits. */
+  item: number;
+  /** Set on the stops of a list, whose items are cloned with their bullets. */
+  list?: boolean;
+  /** Set on sentences outside lists, tables and code, a block of them is capped. */
+  prose?: boolean;
+  /** Wrapped rows of a text stop that has more than one, used when the sentence does not fit enlarged. */
+  rows?: { startOffset: number; endOffset: number; top: number; height: number }[];
 };
 
 /** Identifies the same content after a rewrap, a row number alone cannot because rows move with the width. */
@@ -130,14 +142,35 @@ export function sentenceRanges(text: string): { start: number; end: number }[] {
   });
 }
 
+const LIST = "ul, ol";
+
+/** The outermost list inside `block` holding `el`, and which of its items does. Null outside lists. */
+export function listItemOf(el: Element, block: Element): { list: Element; index: number } | null {
+  let list: Element | null = null;
+  for (let at = el.closest(LIST); at && block.contains(at); at = at.parentElement?.closest(LIST) ?? null) list = at;
+  if (!list) return null;
+  const index = [...list.children].findIndex((item) => item.contains(el));
+  return index < 0 ? null : { list, index };
+}
+
 /** One stop per sentence, so a single key press finishes it. The sentence may wrap over several rows. */
 function textStops(block: HTMLElement, origin: number): Measured[] {
   const range = document.createRange();
   const stops: Measured[] = [];
-  let group: { start: number; text: string; pieces: Piece[] } | null = null;
+  let group: { start: number; text: string; pieces: Piece[]; owner: Element } | null = null;
+  const lists: Element[] = [];
+  let paragraphs = 0;
   const flush = () => {
     if (!group) return;
     let next = 0;
+    let sentenceIndex = 0;
+    const item = listItemOf(group.owner, block);
+    if (item && !lists.includes(item.list)) lists.push(item.list);
+    const paragraph = item ? 0 : paragraphs++;
+    const unitOf = () =>
+      item
+        ? { unit: `list${lists.indexOf(item.list)}`, item: item.index, list: true }
+        : { unit: `text${paragraph}`, item: sentenceIndex++, prose: true };
     for (const sentence of sentenceRanges(group.text)) {
       const from = group.start + sentence.start;
       const to = group.start + sentence.end;
@@ -149,7 +182,19 @@ function textStops(block: HTMLElement, origin: number): Measured[] {
         const chunk = rows.slice(i, i + MAX_SENTENCE_ROWS);
         const first = chunk[0];
         const last = chunk[chunk.length - 1];
-        stops.push({ kind: "text", startOffset: first.start, endOffset: last.end, top: first.top - origin, height: last.bottom - first.top });
+        const parts =
+          chunk.length > 1
+            ? chunk.map((row) => ({ startOffset: row.start, endOffset: row.end, top: row.top - origin, height: row.bottom - row.top }))
+            : undefined;
+        stops.push({
+          kind: "text",
+          startOffset: first.start,
+          endOffset: last.end,
+          top: first.top - origin,
+          height: last.bottom - first.top,
+          ...unitOf(),
+          ...(parts && { rows: parts }),
+        });
       }
     }
     group = null;
@@ -161,7 +206,7 @@ function textStops(block: HTMLElement, origin: number): Measured[] {
     if (nodeOwner !== owner || !group) {
       flush();
       owner = nodeOwner;
-      group = { start: offset, text: "", pieces: [] };
+      group = { start: offset, text: "", pieces: [], owner: nodeOwner };
     }
     group.text += node.data;
     for (const word of node.data.matchAll(/\S+/g)) {
@@ -180,12 +225,15 @@ function textStops(block: HTMLElement, origin: number): Measured[] {
 /** A table that fits the window is one stop, so its rows are read together. A taller one has a stop per row. */
 function tableStops(block: HTMLElement, origin: number, room: number): Measured[] {
   const whole = block.querySelector("table")?.getBoundingClientRect();
-  if (whole && whole.height > 0 && whole.height <= room) return [{ kind: "table", itemIndex: 0, top: whole.top - origin, height: whole.height }];
+  if (whole && whole.height > 0 && whole.height <= room) {
+    return [{ kind: "table", itemIndex: 0, top: whole.top - origin, height: whole.height, unit: "table", item: 0 }];
+  }
   const rows = [...block.querySelectorAll("tr")];
   const body = rows.filter((row) => !row.closest("thead"));
   return (body.length ? body : rows).flatMap((row) => {
     const rect = row.getBoundingClientRect();
-    return rect.height > 0 ? [{ kind: "tableRow" as const, itemIndex: rows.indexOf(row), top: rect.top - origin, height: rect.height }] : [];
+    const at = rows.indexOf(row);
+    return rect.height > 0 ? [{ kind: "tableRow" as const, itemIndex: at, top: rect.top - origin, height: rect.height, unit: "table", item: at }] : [];
   });
 }
 
@@ -198,14 +246,16 @@ function codeStops(block: HTMLElement, origin: number): Measured[] {
     if (!rects.length) return [];
     const top = Math.min(...rects.map((r) => r.top));
     const bottom = Math.max(...rects.map((r) => r.bottom));
-    return [{ kind: "codeLine" as const, itemIndex: line.number, top: top - origin, height: bottom - top }];
+    return [{ kind: "codeLine" as const, itemIndex: line.number, top: top - origin, height: bottom - top, unit: "code", item: line.number }];
   });
 }
 
 function mediaStops(block: HTMLElement, origin: number): Measured[] {
   return mediaItems(block).flatMap((item, itemIndex) => {
     const rect = item.getBoundingClientRect();
-    return rect.height > 0 ? [{ kind: "media" as const, itemIndex, top: rect.top - origin, height: rect.height }] : [];
+    return rect.height > 0
+      ? [{ kind: "media" as const, itemIndex, top: rect.top - origin, height: rect.height, unit: `media${itemIndex}`, item: itemIndex }]
+      : [];
   });
 }
 
@@ -274,15 +324,3 @@ export function firstVisibleAnchor(container: HTMLElement, viewport: HTMLElement
   return partial;
 }
 
-/** Scroll so the anchored content is centred, after the normal layout is back. */
-export function scrollToAnchor(container: HTMLElement, viewport: HTMLElement, anchor: Anchor) {
-  const block = container.querySelector<HTMLElement>(`[data-block-index="${anchor.blockIndex}"]`);
-  if (!block) return;
-  const origin = originOf(viewport);
-  const stops = measureBlock(block, origin, roomOf(viewport));
-  const target = stops[pick(stops, anchor)];
-  const rect = block.getBoundingClientRect();
-  const top = target ? target.top : rect.top - origin;
-  const height = target ? target.height : rect.height;
-  viewport.scrollTop = top + height / 2 - viewport.clientHeight / 2;
-}
