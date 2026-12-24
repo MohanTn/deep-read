@@ -51,12 +51,25 @@ describe("templates", () => {
       expect(numbered.every((s, i) => s.startsWith(`${i + 1}. `))).toBe(true);
       expect(t.body).toContain("| Version | Date | Change | Scope | Bump |");
     }
-    expect(sectionsOf((await loadTemplate("prd"))!.body)).toEqual(expect.arrayContaining(["8. Data schema", "9. API design"]));
+  });
+
+  it("splits the build templates into tickets with entity, endpoint and logic diffs", async () => {
+    for (const id of ["prd", "system-design"]) {
+      const { body } = (await loadTemplate(id))!;
+      const sections = sectionsOf(body).map((s) => s.replace(/^\d+\. /, ""));
+      expect(sections).toEqual(expect.arrayContaining(["Shared contract", "Ticket plan", "Tickets"]));
+      for (const part of ["Entity", "Endpoint", "Logic"]) expect(body).toMatch(new RegExp(`\\*\\*${part}\\*\\*\\n\\n\`\`\`diff\\n`));
+      const [entity, endpoint] = [...body.matchAll(/```diff\n([\s\S]*?)```/g)].map((m) => m[1]);
+      for (const diff of [entity, endpoint]) {
+        expect(diff).toMatch(/^\+ +status:/m);
+        expect(diff).toMatch(/^- +is\w+: boolean/m);
+      }
+    }
   });
 
   it("builds a start prompt that fills the template exactly", () => {
     const p = buildPrompt({ mode: "start", question: "Orders API", template: "## 1. Intro\n" });
-    for (const s of ["<template>\n## 1. Intro\n", "<topic>\nOrders API\n</topic>", "same order", "delete it"]) expect(p).toContain(s);
+    for (const s of ["<template>\n## 1. Intro\n", "<topic>\nOrders API\n</topic>", "same order", "delete it", "State each fact once", "`-` for each removed one"]) expect(p).toContain(s);
     expect(buildPrompt({ mode: "start", question: "Raft" })).not.toContain("<template>");
   });
 });
@@ -320,7 +333,7 @@ describe("doc store and http api", () => {
     const ask = (template: string) =>
       fetch(`${base}/api/ask`, { method: "POST", body: JSON.stringify({ mode: "start", question: "Orders", template }) });
     expect(await (await ask("system-design")).text()).toBe("Hello world");
-    expect(lastPrompt).toContain("## 4. High-level architecture");
+    expect(lastPrompt).toContain("## 1. Full system");
     expect(lastPrompt).toContain("<topic>\nOrders\n</topic>");
     const bad = await ask("nope");
     expect(bad.status).toBe(400);

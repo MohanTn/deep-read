@@ -14,8 +14,8 @@ If `deep-read` is not on PATH, use `node <deep-read repo folder>/bin/deep-read.m
 | Template id | Use for |
 |---|---|
 | `explainer` | General knowledge, concepts, "how does X work", learning a topic. The default when nothing else fits. |
-| `system-design` | Architecture of a new system or a major change: components, data flow, scaling, failure modes. |
-| `prd` | Technical product requirements: user stories, acceptance criteria, detailed data schema, RESTful API design, error model. |
+| `system-design` | Architecture of a new system or a major change: components, main flow, incremental tickets, limits and failure modes. |
+| `prd` | A feature to build: full algorithm, shared contract, then incremental tickets with entity and endpoint diffs and acceptance criteria. |
 | `manual` | User manual, how-to guide, runbook or onboarding guide: prerequisites, numbered procedures, troubleshooting. |
 
 Run `deep-read templates` to see the current list, the user may have added more.
@@ -29,7 +29,11 @@ Run `deep-read template <id>` and use its output as the skeleton. Follow it exac
 - Keep every table with its exact columns and add as many rows as the content needs. Keep every diagram and its diagram type (` ```mermaid ` blocks), and replace its labels with real ones. draw.io XML goes in a ` ```drawio ` block.
 - Follow each `<!-- guidance -->` comment, then delete it.
 - If a section does not apply, keep its heading and write one line saying why.
-- Write short paragraphs (3 to 5 sentences).
+- State each fact once, in the section it belongs to. No introductions, transitions or recaps.
+- Prefer a diagram, pseudo code, a diff or a table over prose. Where prose is needed, write at most 2 short sentences in a row.
+- Write conditions as short acceptance criteria, `condition: result`, not as full sentences.
+- When an entity or endpoint changes, show it as a diff: `+` for each added property, `-` for each removed one, in the entity and in every request or response that exposes it.
+- In `prd` and `system-design`, check that the tickets add up to the full algorithm or system in section 1, with no step missing or extra.
 
 ## 3. Open it (new documents)
 
@@ -45,6 +49,6 @@ When the user asks for a small change, a rewrite of one section, or a rename in 
 2. Read only the part you need, then change it with a targeted replacement (the Edit tool, an exact old text and new text). One replacement per place, and each old text must match exactly once.
 3. Leave every other line byte for byte as it was. Keep the template headings, table columns and diagrams as they are unless the user asked to change them.
 4. If the change makes another section out of date, tell the user which one. Do not edit it unasked.
-5. Run `deep-read open <file> --title "<Title>" --template <id>` again so the browser shows the new text. Fix any problems it lists, then reply with one line: the URL and what changed.
+5. Run `deep-read open <file> --title "<Title>" --template <id>` again so the browser shows the new text. Fix any problems it lists, then reply with one line: the URL and what changed. If it lists missing or extra sections because the document was written with an older template, do not restructure it, run the command again without `--template`.
 
 In the browser, readers select text and use Edit. That path splices the change in on the server, so no text outside the target can move.

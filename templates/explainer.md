@@ -15,7 +15,7 @@ order: 1
 | Reading time | {{N}} min |
 | Last updated | {{YYYY-MM-DD}} |
 
-> **In one paragraph.** {{3 to 5 plain sentences: what it is, why it matters, and how it works at the highest level.}}
+> **In short.** {{1 to 2 plain sentences: what it is and why it matters.}}
 
 ## Versions
 
@@ -25,7 +25,7 @@ order: 1
 
 ## 1. Why it matters
 
-<!-- The problem this solves or the question it answers, and what goes wrong without it. One or two short paragraphs. -->
+<!-- The problem this solves or the question it answers, and what goes wrong without it. At most 3 bullets. -->
 
 ## 2. Key concepts
 
@@ -33,11 +33,11 @@ order: 1
 
 | Term | Meaning | Example |
 |---|---|---|
-| {{Term}} | {{One sentence definition}} | {{Concrete example}} |
+| {{Term}} | {{Definition in under 12 words}} | {{Concrete example}} |
 
 ## 3. How it works
 
-<!-- Keep the flowchart and replace its labels. It shows the main process from start to end. Then explain each step in a ### subsection named after the step. -->
+<!-- Keep the flowchart and replace its labels. It shows the main process from start to end. Then one ### subsection per step, named after the step, with at most 2 sentences on what the diagram cannot show. When the topic is an algorithm or protocol, add pseudo code after the flowchart. -->
 
 ```mermaid
 flowchart TD
@@ -51,7 +51,7 @@ flowchart TD
 
 ## 4. Worked example
 
-<!-- One concrete, realistic example walked through step by step, with real numbers, commands or code. -->
+<!-- One concrete, realistic example walked through step by step, with real numbers, commands or code. Show the values changing in a table or code block instead of describing them. -->
 
 ## 5. Trade-offs and alternatives
 
@@ -63,11 +63,11 @@ flowchart TD
 
 ## 6. Common pitfalls
 
-<!-- A bullet list of 3 to 6 mistakes. Each bullet: the mistake in bold, then how to avoid it. -->
+<!-- A bullet list of 3 to 6 mistakes, one line each: "**mistake**: how to avoid it". -->
 
 ## 7. Key takeaways
 
-<!-- 3 to 5 bullets the reader should remember tomorrow. -->
+<!-- 3 to 5 rules the reader can act on, one line each. Do not repeat sentences from earlier sections. -->
 
 ## 8. Further reading
 

@@ -15,7 +15,7 @@ order: 4
 | Version | 1.0 |
 | Last updated | {{YYYY-MM-DD}} |
 
-> **Purpose.** {{2 to 3 sentences: what the reader can do after following this manual.}}
+> **Purpose.** {{1 sentence: what the reader can do after following this manual.}}
 
 ## Versions
 
@@ -25,7 +25,7 @@ order: 4
 
 ## 1. Overview
 
-<!-- What the product or process is, the main parts the reader will touch, and a mermaid flowchart of the overall workflow. -->
+<!-- A mermaid flowchart of the overall workflow, with the parts the reader touches as nodes. At most 2 sentences around it. -->
 
 ## 2. Prerequisites
 
@@ -37,7 +37,7 @@ order: 4
 
 ## 4. Procedures
 
-<!-- One ### subsection per task, named with a verb ("Create a user"). Each holds, in order: one line on when to do it, a numbered list of steps with exact commands or clicks in code blocks, and an **Expected result** line. -->
+<!-- One ### subsection per task, named with a verb ("Create a user"). Each holds, in order: one line on when to do it, a numbered list of steps with exact commands or clicks in code blocks, and an **Expected result** line written as "condition: result". Link to an earlier task instead of repeating its steps. -->
 
 ## 5. Configuration reference
 
@@ -57,7 +57,7 @@ order: 4
 
 ## 7. FAQ
 
-<!-- 3 to 8 questions, each as a bold question line followed by a short answer paragraph. -->
+<!-- 3 to 8 questions not answered above, each as a bold question line followed by an answer of at most 2 sentences. -->
 
 ## 8. Glossary
 

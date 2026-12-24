@@ -42,8 +42,8 @@ Every generated document follows a predefined template from `templates/`, so doc
 | Template | Sections |
 |---|---|
 | `explainer` | Why it matters, key concepts, how it works (flowchart), worked example, trade-offs, pitfalls, takeaways, further reading |
-| `system-design` | Context, goals, requirements, architecture diagram, components, data model (ER), key flows, interfaces, scaling, failure modes, security, observability, rollout, alternatives, risks, glossary |
-| `prd` | Problem, metrics, scope, user stories, user flow, functional and non-functional requirements, data schema (ER plus field tables), REST API design, error model, sequences, security, analytics, rollout, risks |
+| `system-design` | Full system (architecture diagram and main flow), components, shared contract, ticket plan, tickets, limits and failures, decisions |
+| `prd` | Full algorithm (diagram and pseudo code), shared contract, ticket plan, tickets (entity, endpoint and logic diffs with acceptance criteria), decisions |
 | `manual` | Overview, prerequisites, quick start, procedures, configuration reference, troubleshooting, FAQ, glossary |
 
 ```bash

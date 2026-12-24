@@ -26,6 +26,10 @@ const TEMPLATE_RULES = [
   "- Keep every table with its exact columns and add as many rows as the content needs. Keep every diagram and its diagram type, and replace its labels with real ones.",
   "- Follow each <!-- guidance --> comment, then delete it.",
   "- If a section does not apply, keep its heading and write one line saying why.",
+  "- State each fact once, in the section it belongs to. No introductions, transitions or recaps.",
+  "- Prefer a diagram, pseudo code, a diff or a table over prose. Where prose is needed, write at most 2 short sentences in a row.",
+  "- Write conditions as short acceptance criteria, `condition: result`, not as full sentences.",
+  "- When an entity or endpoint changes, show it as a diff: `+` for each added property, `-` for each removed one, in the entity and in every request or response that exposes it.",
   "Output only the finished markdown document. No preamble and no wrapping code fence.",
 ].join("\n");
 

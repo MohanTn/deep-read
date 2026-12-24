@@ -1,7 +1,7 @@
 ---
 name: System design
 short: Design
-description: Architecture, components, data flow, scaling and risks.
+description: Architecture and main flow, then tickets that extend each other, limits and failures.
 order: 2
 ---
 # {{System name}}: System Design
@@ -11,11 +11,10 @@ order: 2
 | Document type | System design |
 | Status | Draft |
 | Version | 0.1 |
-| Author | {{Author}} |
-| Reviewers | {{Names or teams}} |
+| Code | {{Repositories or folders}} |
 | Last updated | {{YYYY-MM-DD}} |
 
-> **Summary.** {{3 to 5 sentences: what is being built, why, and the core architectural decision.}}
+> **Summary.** {{1 to 2 sentences: what is being built, and the core architectural decision.}}
 
 ## Versions
 
@@ -23,126 +22,149 @@ order: 2
 |---|---|---|---|---|
 | 0.1 | {{YYYY-MM-DD}} | Initial draft | whole document | - |
 
-## 1. Context and problem
+## 1. Full system
 
-<!-- What exists today, what is broken or missing, and who is affected. Link to the PRD if there is one. -->
+<!-- The finished system, before it is split. Tag every part with the ticket that adds it (T1, T2, ...). Keep both ### subsections. No prose beyond one line. -->
 
-## 2. Goals and non-goals
+### Architecture
 
-<!-- Two bullet lists under the bold labels below. Goals are measurable where possible. -->
-
-**Goals**
-
-- {{Goal}}
-
-**Non-goals**
-
-- {{Explicitly out of scope}}
-
-## 3. Requirements
-
-<!-- Keep both tables and their columns. Use IDs FR-1, FR-2 and NFR-1, NFR-2 so later sections can refer to them. -->
-
-| ID | Functional requirement | Priority |
-|---|---|---|
-| FR-1 | {{The system must ...}} | {{Must / Should / Could}} |
-
-| ID | Quality attribute | Target |
-|---|---|---|
-| NFR-1 | {{Availability, latency, throughput, durability, security, cost}} | {{e.g. p99 under 200 ms at 1k RPS}} |
-
-## 4. High-level architecture
-
-<!-- Keep the flowchart and replace its nodes with the real actors, services and stores. Then one paragraph on the overall shape and why it was chosen. -->
+<!-- Keep the flowchart. One node per real actor, service and store, labelled "T1: name", coloured with the class of its ticket. Label an arrow only when the protocol or payload is not obvious. -->
 
 ```mermaid
 flowchart LR
-  User([Client]) --> GW[API gateway]
-  GW --> SVC[Service]
-  SVC --> DB[(Primary store)]
-  SVC --> Q[[Queue]]
-  Q --> W[Worker]
-  W --> EXT[External system]
+  User([Client]) --> API[T1: API]:::t1
+  API --> DB[(T1: primary store)]:::t1
+  API --> Q[[T2: queue]]:::t2
+  Q --> W[T2: worker]:::t2
+  W --> EXT[T3: external system]:::t3
+  classDef t1 fill:#1b7f3b,stroke:#1b7f3b,color:#fff
+  classDef t2 fill:#b45309,stroke:#b45309,color:#fff
+  classDef t3 fill:#1d4ed8,stroke:#1d4ed8,color:#fff
+  classDef t4 fill:#7e22ce,stroke:#7e22ce,color:#fff
+  classDef t5 fill:#be185d,stroke:#be185d,color:#fff
 ```
 
-## 5. Components
+### Main flow
 
-<!-- Keep the table and its columns, one row per box in section 4. Add a ### subsection per component only when it needs more than one row of detail. -->
+<!-- Pseudo code across components, one block per critical flow (1 to 3). Start each line with the component that runs it and end it with its ticket. Write each condition as "require X else RESULT". -->
 
-| Component | Responsibility | Technology | Owner |
-|---|---|---|---|
-| {{Name}} | {{What it does and what it does not do}} | {{Language, framework, managed service}} | {{Team}} |
+```text
+submitOrder(order):
+  API:    require order valid        else 400          # T1
+  API:    db.insert(order)                             # T1
+  API:    queue.publish(order.id)                      # T2
+  Worker: order = db.get(id)         else drop         # T2
+  Worker: ext.send(order), 3 tries   else dead letter  # T3
+```
 
-## 6. Data model
+## 2. Components
 
-<!-- Keep the ER diagram and replace its entities. Then one ### subsection per entity with a table: Field, Type, Constraints, Description. -->
+<!-- Keep the table and its columns, one row per node in section 1. -->
+
+| Component | Does | Does not | Technology | Ticket |
+|---|---|---|---|---|
+| {{Name}} | {{Responsibility}} | {{Closest thing it leaves to others}} | {{Language, framework, service}} | {{T1}} |
+
+## 3. Shared contract
+
+<!-- The final state after the last ticket. One block with every entity (types, keys and constraints as comments), one block with every endpoint, event and topic. Tag each part with its ticket. Add an erDiagram only when 3 or more entities relate. -->
+
+```ts
+type Order = {
+  id: string                     // T1, primary key
+  status: "new" | "sent"         // T2
+}
+```
+
+```text
+REST   POST /orders      Order -> 201 | 400     # T1
+EVENT  order.created     { id }                 # T2
+```
+
+## 4. Ticket plan
+
+<!-- Keep the table and its columns, 2 to 7 rows. T1 is the thinnest system that works end to end. Each later ticket extends the one before it and can be deployed on its own. Then the "Not included" line. -->
+
+| Ticket | System can now | Extends | Touches | Rollback |
+|---|---|---|---|---|
+| T1 {{Name}} | {{What becomes possible}} | - | {{Components}} | {{How to undo the deploy}} |
+
+**Not included:** {{Items, separated by commas}}
+
+## 5. Tickets
+
+<!-- One ### subsection per ticket, named "T1 Name". Each holds, in this order:
+1. A mermaid diagram of only the parts around the change. A flowchart with new parts in the green class "new", or a sequenceDiagram when the order of calls between components matters.
+2. **Entity**: a diff block per changed entity. Leave it out when no entity changes.
+3. **Endpoint**: a diff block per new or changed endpoint or event, with its payload. Leave it out when none changes.
+4. **Logic**: a diff block of pseudo code. "+" is added in this ticket, unmarked lines are context from earlier tickets.
+5. Acceptance criteria as a checklist, "condition: result", at most 10 words each.
+
+Rules for the Entity and Endpoint diffs:
+- "+" marks an added property, "-" marks a removed one. A renamed or retyped property is one "-" line and one "+" line.
+- Show the entity name and enough unchanged properties to place the change, not the whole entity.
+- When a changed property is visible in an endpoint or event, show the same "+" or "-" in its payload.
+- For each "-" line, add a comment naming what replaces it, and an acceptance criterion for existing data and callers.
+
+The tickets together must add up to section 1. -->
+
+Green is new in the ticket. Every ticket also keeps all earlier acceptance criteria passing.
+
+### T1 {{Name}}
 
 ```mermaid
-erDiagram
-  ENTITY_A ||--o{ ENTITY_B : has
-  ENTITY_A {
-    uuid id PK
-    string name
-    timestamp created_at
-  }
-  ENTITY_B {
-    uuid id PK
-    uuid entity_a_id FK
+flowchart LR
+  User([Client]) --> API[API]:::new --> DB[(Primary store)]:::new
+  classDef new fill:#1b7f3b,stroke:#1b7f3b,color:#fff
+```
+
+**Entity**
+
+```diff
+  Order {
+    id: string
++   status: "new" | "sent"
+-   isSent: boolean          // replaced by status
   }
 ```
 
-## 7. Key flows
+**Endpoint**
 
-<!-- One ### subsection per critical flow (2 to 4 flows), each with a mermaid sequenceDiagram and a short paragraph covering the happy path and the main failure path. -->
+```diff
+  GET /orders/:id
+    response 200 {
+      id: string
++     status: "new" | "sent"
+-     isSent: boolean        // replaced by status
+    }
+```
 
-## 8. Interfaces
+**Logic**
 
-<!-- Keep the table and its columns. Public APIs, events and integrations. Put full request and response detail in the PRD, not here. -->
+```diff
++ submitOrder(order):
++   API:    require order valid   else 400
++   API:    db.insert(order)
+```
 
-| Interface | Type | Producer | Consumer | Contract |
-|---|---|---|---|---|
-| {{Name}} | {{REST / gRPC / Event / Batch}} | {{Component}} | {{Component}} | {{Path, topic or schema name}} |
+- [ ] {{Condition: result}}
 
-## 9. Scalability and performance
+## 6. Limits and failures
 
-<!-- Expected load, the bottleneck, and how the design scales (partitioning, caching, replication). Include a back-of-envelope estimate. -->
+<!-- Keep both tables and their columns. First the measurable targets: load, latency, availability, security, cost. Then one row per part that can fail. -->
 
-## 10. Reliability and failure modes
+| Quality | Target | Reached by |
+|---|---|---|
+| {{Latency}} | {{p99 under 200 ms at 1k RPS}} | {{Mechanism}} |
 
-<!-- Keep the table and its columns. -->
-
-| Failure | Impact | Detection | Mitigation |
+| When this fails | User sees | Detected by | System does |
 |---|---|---|---|
-| {{What fails}} | {{User-visible effect}} | {{Alert or metric}} | {{Retry, failover, degrade}} |
+| {{Component}} | {{Effect}} | {{Metric or alert}} | {{Retry, failover, degrade}} |
 
-## 11. Security and privacy
+## 7. Decisions and open questions
 
-<!-- Authentication, authorization, data classification, encryption in transit and at rest, secrets, and threat notes. -->
+<!-- Keep the table and its columns. Mark an unanswered question with **open** in the Choice column. -->
 
-## 12. Observability
-
-<!-- Metrics, logs, traces, dashboards and SLOs with alert thresholds. -->
-
-## 13. Deployment and rollout
-
-<!-- Environments, migration steps, feature flags, rollout phases and the rollback plan. -->
-
-## 14. Alternatives considered
-
-<!-- Keep the table and its columns, 2 to 3 rows. -->
-
-| Option | Pros | Cons | Why not chosen |
+| Item | Choice | Rejected | Because |
 |---|---|---|---|
-| {{Option}} | {{Pros}} | {{Cons}} | {{Reason}} |
-
-## 15. Risks and open questions
-
-<!-- Keep the table and its columns. -->
-
-| Risk or question | Likelihood | Impact | Mitigation or owner |
-|---|---|---|---|
-| {{Item}} | {{Low / Medium / High}} | {{Low / Medium / High}} | {{Plan or person}} |
-
-## 16. Glossary
-
-<!-- A Term and Definition table for every acronym and domain term used above. -->
+| {{Decision or question}} | {{Choice or **open**}} | {{Alternative}} | {{One concrete reason}} |
