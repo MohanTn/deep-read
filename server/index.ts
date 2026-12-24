@@ -5,6 +5,8 @@ import { dirname, extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createAgentRunner, resolveAgent, type RunAgent } from "./agent.ts";
 import { randomUUID } from "node:crypto";
+import { CHAT_ROUTE, createChatRoutes } from "./chatRoutes.ts";
+import { createChatStore } from "./chatStore.ts";
 import { createDocStore, toClaims, type Doc, type DocStore } from "./docStore.ts";
 import { createEditService, EditError, type EditEvent, type EditService } from "./edits.ts";
 import { buildPrompt, type AskRequest } from "./prompts.ts";
@@ -41,7 +43,7 @@ type Deps = {
   onStatusEvent?: (event: StatusEvent) => void;
   /** Lets the reader start Claude Code on an approved PRD. On unless DEEPREAD_RUNS turns it off. */
   runs?: boolean;
-  /** Folder for runs, worktrees and repo settings, the parent of the documents folder by default. */
+  /** Folder for chats, runs, worktrees and repo settings, the parent of the documents folder by default. */
   dataDir?: string;
 };
 
@@ -184,6 +186,7 @@ export function createApp({
   const edits = createEditService({ store: docs, runAgent, onEvent: onEditEvent });
   const runService = runs ? createRunService({ store, status, home: dataDir, agentName, model: modelName }) : null;
   const runRoutes = runService && createRunRoutes(runService);
+  const chatRoutes = createChatRoutes(store, createChatStore(join(dataDir, "chats")));
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname;
@@ -192,9 +195,11 @@ export function createApp({
     const editMatch = surgicalEdits ? path.match(/^\/api\/docs\/([\w-]+)\/(blocks|edits|reversions|versions)(?:\/([\w-]+)(\/applications)?)?$/) : null;
     const statusMatch = statusRoutes ? path.match(STATUS_ROUTE) : null;
     const runMatch = runRoutes ? path.match(RUN_ROUTE) : null;
+    const chatMatch = path.match(CHAT_ROUTE);
     try {
       if (statusRoutes && statusMatch) return await statusRoutes(req, res, statusMatch, url.searchParams);
       if (runRoutes && runMatch) return await runRoutes(req, res, runMatch, url.searchParams);
+      if (chatMatch) return await chatRoutes(req, res, chatMatch);
       if (editMatch) return await handleEdits(req, res, edits, editMatch, url.searchParams);
       if (path === "/api/health") {
         return sendJson(res, 200, {

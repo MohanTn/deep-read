@@ -60,7 +60,7 @@ deep-read open draft.md --template prd           # refuses to open until the doc
 | `DEEPREAD_AGENT` | `claude` | `claude`, `pi` or `copilot` |
 | `DEEPREAD_MODEL` | agent default | Passed as `--model` |
 | `DEEPREAD_PORT` | `4777` | Server port |
-| `DEEPREAD_HOME` | `~/.deep-read` | Documents (with version history), `metadata.json` (document statuses), `runs/`, `worktrees/`, `repos.json` (allowed commands per repo) and `server.log` |
+| `DEEPREAD_HOME` | `~/.deep-read` | Documents (with version history), `metadata.json` (document statuses), `chats/` (chat sessions, one folder per document), `runs/`, `worktrees/`, `repos.json` (allowed commands per repo) and `server.log` |
 | `DEEPREAD_DOCUMENT_STATUS` | on | `off` hides document status and its `/api/v1` endpoints |
 | `DEEPREAD_STATUS_HEADER_SYNC` | on | `off` stops status changes from rewriting the `Status` row in documents |
 | `DEEPREAD_RUNS` | on | `off` hides the **Implement** button and its `/api/v1` endpoints |
@@ -68,9 +68,10 @@ deep-read open draft.md --template prd           # refuses to open until the doc
 ## Reading flow
 
 1. **Select text.** An *Ask* or *Simplify* toolbar appears. The passage under discussion stays highlighted.
-2. **Popup.** Answers stream in with markdown and mermaid rendered. Ask as many follow-ups as you like. Esc closes it.
-3. **Merge into document.** The agent rewrites just that passage to include what you learned. Review the preview, then accept or discard. **Insert as note** adds the Q&A as a quote block after the passage instead.
-4. **Undo** steps back through every saved version. **Edit source** edits the raw markdown.
+2. **Chat.** Every Ask or Simplify starts a chat in the chat column. Answers stream in with markdown and mermaid rendered. Ask as many follow-ups as you like. Esc stops a running answer.
+3. **Merge into document.** The agent rewrites just that passage to include what you learned. Review the preview, then accept or discard. **Insert as note** adds the Q&A as a quote block after the passage instead. If the passage was edited in the meantime, nothing is written.
+4. **Sessions.** **New chat** starts a chat about the whole document. **Sessions** lists every chat of the document, to reopen or delete. Chats are saved after each answer, and the latest one opens with the document. A question still being answered during a refresh is lost.
+5. **Undo** steps back through every saved version. **Edit source** edits the raw markdown.
 
 ## Implement an approved PRD
 

@@ -27,6 +27,7 @@ describe("Line reading mode", () => {
     vi.spyOn(api, "health").mockResolvedValue({ ok: true, agent: "claude", model: "" });
     vi.spyOn(api, "listDocs").mockResolvedValue([{ id: "abc", title: "Networking", updatedAt: doc.updatedAt }]);
     vi.spyOn(api, "listTemplates").mockResolvedValue([]);
+    vi.spyOn(api, "listChats").mockResolvedValue([]);
     vi.spyOn(api, "getDoc").mockResolvedValue(doc);
   });
   afterEach(() => {

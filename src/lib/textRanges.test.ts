@@ -18,6 +18,13 @@ describe("findTextRanges", () => {
     expect(findTextRanges(root, "It's fast")).toHaveLength(2);
   });
 
+  it("finds text that spans document blocks, without their fold arrows", () => {
+    const root = html("<div data-block-index='0'><p>One.</p></div><div data-block-index='1'><button>▾</button><h2>Two</h2></div>");
+    const [range] = findTextRanges(root, "One.\n\nTwo");
+    expect(range.startContainer.textContent).toBe("One.");
+    expect(range.endContainer.textContent).toBe("Two");
+  });
+
   it("returns nothing for missing or empty text", () => {
     const root = html("<p>Hello</p>");
     expect(findTextRanges(root, "Goodbye")).toEqual([]);

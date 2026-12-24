@@ -34,6 +34,33 @@ export type StatusChange = {
   createdAt: string;
 };
 
+/** What a chat covers: the whole document, or a passage the reader selected text in. */
+export type ChatScope =
+  | { kind: "document" }
+  | {
+      kind: "selection";
+      /** Such as "selection in §1 Problem statement". */
+      label: string;
+      /** Markdown of the blocks the selection touches. */
+      passage: string;
+      /** The selected text itself. */
+      selection: string;
+      /** Block index, a hint for finding the passage again. */
+      start: number;
+      /** Which copy of the selected text in the passage, from 0. Missing in older chats and after a rewrite. */
+      nth?: number;
+    };
+export type SelectionScope = Extract<ChatScope, { kind: "selection" }>;
+/** One saved list of turns. The agent has no memory, so these turns are all it knows of the chat. */
+export type ChatSession = {
+  /** Made by the browser, 1 to 40 characters of [A-Za-z0-9_-]. */
+  id: string;
+  scope: ChatScope;
+  turns: Turn[];
+  /** Set by the server on every save. */
+  updatedAt: string;
+};
+
 export type AskMode ="ask" | "simplify" | "merge" | "start" | "research";
 export type Health = { ok: boolean; agent: string; model?: string; version?: string };
 /** A predefined document skeleton the start mode fills in. `short` is the sidebar tag, such as "PRD". */
@@ -154,6 +181,13 @@ export const api = {
   saveDoc: (id: string, markdown: string, claims?: Claim[]) =>
     fetch(`/api/docs/${id}`, send("PUT", { markdown, claims })).then((r) => json<Doc>(r)),
   undoDoc: (id: string) => fetch(`/api/docs/${id}/undo`, send("POST")).then((r) => json<Doc>(r)),
+  listChats: (docId: string) => fetch(`/api/docs/${docId}/chats`).then((r) => json<ChatSession[]>(r)),
+  saveChat: (docId: string, { id, scope, turns }: ChatSession) =>
+    fetch(`/api/docs/${docId}/chats/${id}`, send("PUT", { scope, turns })).then((r) => json<ChatSession>(r)),
+  async deleteChat(docId: string, chatId: string): Promise<void> {
+    const res = await fetch(`/api/docs/${docId}/chats/${chatId}`, send("DELETE"));
+    if (!res.ok) throw new Error(await errorText(res));
+  },
   blockMap: (id: string) => fetch(`/api/docs/${id}/blocks`).then((r) => json<{ contentHash: string }>(r)),
   proposeEdit: (id: string, baseHash: string, instruction: string, target: EditTarget) =>
     fetch(`/api/docs/${id}/edits`, send("POST", { baseHash, instruction, target })).then((r) => json<EditProposal>(r)),

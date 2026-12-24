@@ -1,15 +1,26 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { api } from "../../lib/api";
+import { useState, type ComponentProps } from "react";
+import { api, type ChatScope } from "../../lib/api";
+import type { Turn } from "../../lib/blocks";
 import { renderWithTheme } from "../../test-utils";
 import ChatThread from "./page";
-import type { ChatScope } from "./useChatThread";
 
-const selection: ChatScope = { kind: "selection", passage: "Para", selection: "quantum tunnelling" };
+const selection: ChatScope = { kind: "selection", label: "selection in §1 Intro", passage: "Para", selection: "quantum tunnelling", start: 1 };
 
-function setup(scope: ChatScope = selection) {
-  const props = { onApply: vi.fn(), onInsertNote: vi.fn() };
-  renderWithTheme(<ChatThread scope={scope} document="# Doc" scopeLabel="selection in §1 Intro" {...props} />);
+/** Keeps the turns, as the chat panel does. */
+function Harness({ onTurn, ...props }: Omit<ComponentProps<typeof ChatThread>, "turns">) {
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const add = (turn: Turn) => {
+    onTurn(turn);
+    setTurns((prev) => [...prev, turn]);
+  };
+  return <ChatThread {...props} turns={turns} onTurn={add} />;
+}
+
+function setup(scope: ChatScope = selection, simplify = false) {
+  const props = { onApply: vi.fn(async () => {}), onInsertNote: vi.fn(async () => {}), onTurn: vi.fn(), onPending: vi.fn() };
+  renderWithTheme(<Harness scope={scope} simplify={simplify} document="# Doc" scopeLabel="selection in §1 Intro" {...props} />);
   return props;
 }
 
@@ -18,8 +29,9 @@ describe("ChatThread", () => {
 
   it("shows the scope and the selected passage", () => {
     setup();
-    expect(screen.getByRole("tabpanel")).toHaveTextContent("Scope: selection in §1 Intro");
-    expect(screen.getByRole("tabpanel")).toHaveTextContent("quantum tunnelling");
+    const thread = screen.getByRole("region", { name: "selection in §1 Intro" });
+    expect(thread).toHaveTextContent("Scope: selection in §1 Intro");
+    expect(thread).toHaveTextContent("quantum tunnelling");
     expect(screen.getByRole("button", { name: "Merge into passage" })).toBeDisabled();
   });
 
@@ -42,14 +54,62 @@ describe("ChatThread", () => {
 
     await user.click(screen.getByRole("button", { name: "Accept rewrite" }));
     expect(props.onApply).toHaveBeenCalledWith("Rewritten para");
+    await waitFor(() => expect(screen.queryByText("Rewritten para")).toBeNull());
+    expect(screen.getByText("It is a wave thing.")).toBeInTheDocument();
+  });
+
+  it("explains why a rewrite was not written and keeps it on screen", async () => {
+    vi.spyOn(api, "ask").mockImplementation(async (body) => (body.mode === "merge" ? "Rewritten para" : "An answer."));
+    const props = setup();
+    props.onApply.mockRejectedValue(new Error("The passage changed"));
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Your question"), "What is it?{Enter}");
+    await screen.findByText("An answer.");
+    await user.click(screen.getByRole("button", { name: "Merge into passage" }));
+    await user.click(await screen.findByRole("button", { name: "Accept rewrite" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("The passage changed");
+    expect(screen.getByText("Rewritten para")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Accept rewrite" })).toBeEnabled();
+  });
+
+  it("reports the question while it is answered, then the finished turn", async () => {
+    let finish = (_text: string) => {};
+    vi.spyOn(api, "ask").mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+    const props = setup();
+    await userEvent.type(screen.getByLabelText("Your question"), "Why?{Enter}");
+    expect(props.onPending).toHaveBeenLastCalledWith("Why?");
+    expect(props.onTurn).not.toHaveBeenCalled();
+
+    finish(" Because. ");
+    expect(await screen.findByText("Because.")).toBeInTheDocument();
+    expect(props.onTurn).toHaveBeenCalledExactlyOnceWith({ question: "Why?", answer: "Because." });
+    expect(props.onPending).toHaveBeenLastCalledWith(null);
   });
 
   it("runs simplify automatically and can insert the thread as a note", async () => {
     vi.spyOn(api, "ask").mockResolvedValue("Simple words.");
-    const props = setup({ ...selection, simplify: true } as ChatScope);
+    const props = setup(selection, true);
     expect(await screen.findByText("Simple words.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Insert as note" }));
     expect(props.onInsertNote).toHaveBeenCalledWith(expect.stringContaining("> Simple words."));
+  });
+
+  it("does not ask to simplify again in a chat that already has turns", () => {
+    const ask = vi.spyOn(api, "ask").mockResolvedValue("Simple words.");
+    renderWithTheme(
+      <ChatThread
+        scope={selection}
+        simplify
+        document="# Doc"
+        scopeLabel="selection in §1 Intro"
+        turns={[{ question: "Explain this more simply", answer: "Simple words." }]}
+        onTurn={vi.fn()}
+        onApply={vi.fn()}
+        onInsertNote={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Simple words.")).toBeInTheDocument();
+    expect(ask).not.toHaveBeenCalled();
   });
 
   it("asks about the whole document from a suggestion and applies the revision", async () => {
@@ -82,7 +142,7 @@ describe("ChatThread", () => {
 
   it("shows agent errors", async () => {
     vi.spyOn(api, "ask").mockRejectedValue(new Error("claude not found"));
-    setup({ ...selection, simplify: true } as ChatScope);
-    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("claude not found"));
+    setup(selection, true);
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Agent error: claude not found"));
   });
 });
