@@ -39,9 +39,9 @@ describe("templates", () => {
     expect(checkDocument(code, tpl)).toEqual([]);
   });
 
-  it("ships the four built-in templates, each with numbered sections", async () => {
+  it("ships the five built-in templates, each with numbered sections", async () => {
     const all = await loadTemplates();
-    expect(all.map((t) => t.id)).toEqual(["explainer", "system-design", "prd", "manual"]);
+    expect(all.map((t) => t.id)).toEqual(["explainer", "system-design", "prd", "prd-multi-repo", "manual"]);
     for (const t of all) {
       expect(t.description).not.toBe("");
       expect(sectionsOf(t.body).length).toBeGreaterThan(5);
@@ -65,6 +65,18 @@ describe("templates", () => {
         expect(diff).toMatch(/^- +is\w+: boolean/m);
       }
     }
+  });
+
+  it("gives the multi-repo PRD one contract and one repo per ticket", async () => {
+    const { body } = (await loadTemplate("prd-multi-repo"))!;
+    const sections = sectionsOf(body).map((s) => s.replace(/^\d+\. /, ""));
+    expect(sections).toEqual(["Versions", "Full algorithm", "Repositories", "Shared contract", "Ticket plan", "Tickets", "Decisions and open questions"]);
+    expect(body).toContain("| Ticket | Repo | User can now | Extends | Touches | Release |");
+    expect(body.match(/^ {2}subgraph /gm)).toHaveLength(2);
+    const [provider, consumer] = body.split(/^### T\d /m).slice(1);
+    expect(provider).toContain("**Endpoint**");
+    expect(consumer).not.toContain("**Endpoint**");
+    expect(consumer).toContain("**Status handling**");
   });
 
   it("builds a start prompt that fills the template exactly", () => {

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // deep-read CLI: `deep-read open <file.md|-> [--title T]` pushes a markdown explanation
 // to the local deep-read server (starting it if needed) and opens it in the browser.
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { openSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -19,7 +19,7 @@ const usage = `Usage:
   deep-read template <id>          print a template's markdown skeleton
   deep-read serve
   deep-read stop
-Env: DEEPREAD_PORT (4777), DEEPREAD_AGENT (claude | pi | copilot), DEEPREAD_MODEL, DEEPREAD_HOME, DEEPREAD_HOST (127.0.0.1, use 0.0.0.0 to serve the network), DEEPREAD_SURGICAL_EDITS (on, set 0 to turn off in-place edits)`;
+Env: DEEPREAD_PORT (4777), DEEPREAD_AGENT (claude | pi | copilot), DEEPREAD_MODEL, DEEPREAD_HOME, DEEPREAD_HOST (127.0.0.1, use 0.0.0.0 to serve the network), DEEPREAD_SURGICAL_EDITS (on, set 0 to turn off in-place edits), DEEPREAD_RUNS (on, set 0 to turn off implementing PRDs)`;
 
 async function healthy() {
   try {
@@ -43,6 +43,16 @@ async function ensureServer() {
 
 function readInput(file) {
   return file === "-" ? readFileSync(0, "utf8") : readFileSync(file, "utf8");
+}
+
+/** Git root of the current folder. The document itself is often in a temp folder that says nothing about the repo. */
+function gitRoot() {
+  try {
+    const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return root.replace(/\r?\n$/, "") || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 async function findTemplate(id) {
@@ -99,7 +109,7 @@ async function main(argv) {
   const res = await fetch(`${base}/api/docs`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ markdown, title, filePath, template }),
+    body: JSON.stringify({ markdown, title, filePath, template, repoPath: gitRoot() }),
   });
   if (!res.ok) throw new Error(`server rejected document: ${res.status} ${await res.text()}`);
   const doc = await res.json();

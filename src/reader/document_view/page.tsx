@@ -18,6 +18,7 @@ import LineReadingView from "../line_reading/page";
 import { useLineReading } from "../line_reading/useLineReading";
 import Outline from "../outline/page";
 import ResearchBanner from "../research_banner/page";
+import RunControl from "../run_control/page";
 import SelectionToolbar from "../selection_toolbar/page";
 import StatusControl from "../status_control/page";
 import TextSettings from "../text_settings/page";
@@ -28,6 +29,8 @@ import { useDocumentView } from "./useDocumentView";
 type Props = { docId: string };
 
 const VERDICTS: Verdict[] = ["supported", "contradicted", "unresolved"];
+/** Templates whose documents can be handed to Claude Code. */
+const IMPLEMENTABLE = new Set(["prd", "prd-multi-repo"]);
 
 export default function DocumentView({ docId }: Props) {
   const view = useDocumentView(docId);
@@ -117,6 +120,7 @@ export default function DocumentView({ docId }: Props) {
           <Button $size="small" onClick={reading.toggle} aria-pressed={reading.active} title={t.reading.title}>
             {t.reading.button}
           </Button>
+          {IMPLEMENTABLE.has(doc.template ?? "") && <RunControl key={doc.id} doc={doc} />}
           <ExportMenu doc={doc} onSaved={view.replaceDoc} />
         </>
       )}

@@ -35,6 +35,11 @@ export const Header = styled.header`
   border-bottom: 1px solid ${({ theme }) => theme.colors.border};
   background: ${({ theme }) => theme.colors.raisedBg};
   white-space: nowrap;
+  /* Below this width the controls no longer fit in one row. Right aligned, so the popovers under them stay on screen. */
+  @media (max-width: 1640px) {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
 `;
 
 /** As wide as the sidebar, so the document title lines up with the page column. Set through `style` per drag step. */

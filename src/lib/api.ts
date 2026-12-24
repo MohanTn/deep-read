@@ -18,6 +18,8 @@ export type Doc = {
   claims?: Claim[];
   /** Id of the template the document follows. */
   template?: string;
+  /** Git root the document was opened from or last implemented in. */
+  repoPath?: string;
 };
 export type DocSummary = Pick<Doc, "id" | "title" | "updatedAt" | "template">;
 export const STATUSES = ["draft", "in-review", "approved", "done"] as const;
@@ -36,6 +38,32 @@ export type AskMode ="ask" | "simplify" | "merge" | "start" | "research";
 export type Health = { ok: boolean; agent: string; model?: string; version?: string };
 /** A predefined document skeleton the start mode fills in. `short` is the sidebar tag, such as "PRD". */
 export type TemplateSummary = { id: string; name: string; short: string; description: string };
+
+export type RunState = "running" | "finished" | "failed" | "stopped" | "interrupted";
+/** Claude Code implementing an approved PRD in a git worktree. */
+export type Run = {
+  id: string;
+  docId: string;
+  repoPath: string;
+  worktree: string;
+  branch: string;
+  sessionId: string;
+  state: RunState;
+  /** Final agent message, or the error. */
+  message?: string;
+  startedAt: string;
+  endedAt?: string;
+  commands: string[];
+  changedFiles: string[];
+  /** Ticket id, absent for the whole PRD. */
+  ticket?: string;
+};
+export type RunLine = { n: number; at: string; kind: "text" | "tool"; text: string };
+/** A row of the ticket plan. The path and commands are suggestions for the repo it names. */
+export type Ticket = { id: string; name: string; repo?: string; repoPath?: string; commands?: string[] };
+export type RunSetup = { canStart: boolean; reason?: string; repoPath?: string; commands: string[]; tickets: Ticket[] };
+export type RunOverview = { setup: RunSetup; runs: Run[] };
+export type RunRequest = { repoPath: string; updatedAt: string; commands: string[]; ticket?: string };
 
 /** Thrown by saveAs when the target exists and overwrite was not confirmed. */
 export class FileExistsError extends Error {
@@ -160,6 +188,14 @@ export const api = {
     }).then((r) => json<DocStatus>(r)),
   statusHistory: (id: string) =>
     fetch(`/api/v1/documents/${id}/status-history`).then((r) => json<{ history: StatusChange[] }>(r)),
+
+  listRuns: (docId: string) => fetch(`/api/v1/documents/${docId}/runs`).then((r) => json<RunOverview>(r)),
+  startRun: (docId: string, body: RunRequest) => fetch(`/api/v1/documents/${docId}/runs`, send("POST", body)).then((r) => json<Run>(r)),
+  runLines: (runId: string, after: number) =>
+    fetch(`/api/v1/runs/${runId}/lines?after=${after}`).then((r) => json<{ state: RunState; lines: RunLine[] }>(r)),
+  stopRun: (runId: string) => fetch(`/api/v1/runs/${runId}/stop`, send("POST", {})).then((r) => json<Run>(r)),
+  replyToRun: (runId: string, message: string) =>
+    fetch(`/api/v1/runs/${runId}/replies`, send("POST", { message })).then((r) => json<Run>(r)),
 
   async saveAs(id: string, path: string, overwrite = false): Promise<Doc> {
     const res = await fetch(`/api/docs/${id}/save-as`, send("POST", { path, overwrite }));

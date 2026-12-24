@@ -8,6 +8,8 @@ import { randomUUID } from "node:crypto";
 import { createDocStore, toClaims, type Doc, type DocStore } from "./docStore.ts";
 import { createEditService, EditError, type EditEvent, type EditService } from "./edits.ts";
 import { buildPrompt, type AskRequest } from "./prompts.ts";
+import { createRunRoutes, RUN_ROUTE } from "./runRoutes.ts";
+import { createRunService } from "./runs.ts";
 import { isLoopback, resolveSavePath } from "./saveAs.ts";
 import { createStatusService, withStatusSync, type StatusEvent } from "./status.ts";
 import { createStatusRoutes, STATUS_ROUTE } from "./statusRoutes.ts";
@@ -37,6 +39,10 @@ type Deps = {
   statusFile?: string;
   /** Receives local audit and telemetry events for status changes. */
   onStatusEvent?: (event: StatusEvent) => void;
+  /** Lets the reader start Claude Code on an approved PRD. On unless DEEPREAD_RUNS turns it off. */
+  runs?: boolean;
+  /** Folder for runs, worktrees and repo settings, the parent of the documents folder by default. */
+  dataDir?: string;
 };
 
 const MODES = ["ask", "simplify", "merge", "start", "research"] as const;
@@ -168,6 +174,7 @@ export function createApp({
   store, runAgent, staticDir, agentName, modelName = "", homeDir = homedir(), version = "", templatesDir = TEMPLATES_DIR,
   surgicalEdits = true, onEditEvent, documentStatus = true, statusHeaderSync = true, onStatusEvent,
   statusFile = join(dirname(store.pathOf("_")), "status", "metadata.json"),
+  runs = true, dataDir = dirname(dirname(store.pathOf("_"))),
 }: Deps) {
   const withPath = (doc: Doc) => ({ ...doc, storePath: store.pathOf(doc.id) });
   const status = documentStatus ? createStatusService({ store, file: statusFile, headerSync: statusHeaderSync, onEvent: onStatusEvent }) : null;
@@ -175,15 +182,19 @@ export function createApp({
   // Every content write below goes through this, so the header status row never drifts.
   const docs = status ? withStatusSync(store, status) : store;
   const edits = createEditService({ store: docs, runAgent, onEvent: onEditEvent });
-  return createServer(async (req, res) => {
+  const runService = runs ? createRunService({ store, status, home: dataDir, agentName, model: modelName }) : null;
+  const runRoutes = runService && createRunRoutes(runService);
+  const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname;
     const method = req.method ?? "GET";
     const docMatch = path.match(/^\/api\/docs\/([\w-]+)(\/undo|\/save-as)?$/);
     const editMatch = surgicalEdits ? path.match(/^\/api\/docs\/([\w-]+)\/(blocks|edits|reversions|versions)(?:\/([\w-]+)(\/applications)?)?$/) : null;
     const statusMatch = statusRoutes ? path.match(STATUS_ROUTE) : null;
+    const runMatch = runRoutes ? path.match(RUN_ROUTE) : null;
     try {
       if (statusRoutes && statusMatch) return await statusRoutes(req, res, statusMatch, url.searchParams);
+      if (runRoutes && runMatch) return await runRoutes(req, res, runMatch, url.searchParams);
       if (editMatch) return await handleEdits(req, res, edits, editMatch, url.searchParams);
       if (path === "/api/health") {
         return sendJson(res, 200, {
@@ -204,7 +215,8 @@ export function createApp({
         const body = await readJson(req);
         const markdown = str(body.markdown);
         if (!markdown) return sendJson(res, 400, { error: "markdown is required" });
-        return sendJson(res, 201, withPath(await store.create(markdown, str(body.title), str(body.filePath), str(body.template))));
+        const doc = await store.create(markdown, str(body.title), str(body.filePath), str(body.template), str(body.repoPath));
+        return sendJson(res, 201, withPath(doc));
       }
       if (docMatch) {
         const [, id, action] = docMatch;
@@ -225,6 +237,10 @@ export function createApp({
     } catch (err) {
       if (!res.headersSent) sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
     }
+  });
+  return Object.assign(server, {
+    /** Ends every active run. To be awaited before the process exits. */
+    stopRuns: async () => runService?.stopAll(),
   });
 }
 
@@ -258,7 +274,19 @@ export async function startServer() {
     statusHeaderSync: enabled("DEEPREAD_STATUS_HEADER_SYNC"),
     statusFile: join(home, "metadata.json"),
     onStatusEvent: (event) => console.log(JSON.stringify(event)),
+    runs: enabled("DEEPREAD_RUNS"),
+    dataDir: home,
   });
+  // Agents run in their own process groups, so they would outlive a server that just exits.
+  let stopping = false;
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
+    process.on(signal, () => {
+      if (stopping) return;
+      stopping = true;
+      app.close();
+      void app.stopRuns().finally(() => process.exit(0));
+    });
+  }
   const host = process.env.DEEPREAD_HOST ?? "127.0.0.1";
   app.listen(port, host, () => {
     console.log(`deep-read listening on http://${host}:${port} (agent: ${agentName})`);

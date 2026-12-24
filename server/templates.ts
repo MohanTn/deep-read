@@ -50,7 +50,7 @@ export async function loadTemplate(id: string, dir: string = TEMPLATES_DIR): Pro
 }
 
 /** Lines outside fenced code blocks, so headings or braces inside code samples are ignored. */
-function proseLines(markdown: string): string[] {
+export function proseLines(markdown: string): string[] {
   const out: string[] = [];
   let fence = "";
   for (const line of markdown.split(/\r?\n/)) {
