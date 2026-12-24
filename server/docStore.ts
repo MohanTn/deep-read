@@ -37,6 +37,10 @@ export type Doc = {
   claims?: Claim[];
   /** Id of the template the document follows, such as "prd". */
   template?: string;
+  /** Git root the document was opened from or last implemented in. */
+  repoPath?: string;
+  /** Git root per repo named in the ticket plan of a multi-repo PRD. */
+  repoPaths?: Record<string, string>;
 };
 
 export type DocSummary = Pick<Doc, "id" | "title" | "updatedAt" | "template">;
@@ -96,14 +100,20 @@ export function createDocStore(dir: string) {
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     },
 
-    async create(markdown: string, title?: string, filePath?: string, template?: string): Promise<Doc> {
+    async create(markdown: string, title?: string, filePath?: string, template?: string, repoPath?: string): Promise<Doc> {
       const id = randomUUID().slice(0, 8);
-      return save({ id, title: title || titleFrom(markdown), markdown, versions: [], updatedAt: new Date().toISOString(), filePath, template });
+      return save({ id, title: title || titleFrom(markdown), markdown, versions: [], updatedAt: new Date().toISOString(), filePath, template, repoPath });
     },
 
     async setFilePath(id: string, filePath: string): Promise<Doc | undefined> {
       const doc = await get(id);
       return doc && save({ ...doc, filePath });
+    },
+
+    /** Remembers where the document is implemented, for one repo of its ticket plan when `repo` is given. */
+    async setRepoPath(id: string, repoPath: string, repo?: string): Promise<Doc | undefined> {
+      const doc = await get(id);
+      return doc && save(repo ? { ...doc, repoPaths: { ...doc.repoPaths, [repo]: repoPath } } : { ...doc, repoPath });
     },
 
     /** Rewrites the markdown without adding an undo step, for bookkeeping such as the header status row. */

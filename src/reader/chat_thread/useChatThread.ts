@@ -1,19 +1,34 @@
 import { useEffect, useRef, useState } from "react";
 import { t } from "../../I18n";
-import { api, type AskBody } from "../../lib/api";
+import { api, type AskBody, type ChatScope } from "../../lib/api";
 import { noteMarkdown, stripWrappingFence, type Turn } from "../../lib/blocks";
-
-/** What the chat covers. A selection chat carries its passage and selected text, a document chat neither. */
-export type ChatScope = { kind: "document" } | { kind: "selection"; passage: string; selection: string; simplify?: boolean };
 
 type Phase = "idle" | "asking" | "merging";
 
+type Args = {
+  scope: ChatScope;
+  document: string;
+  /** The finished turns, owned by the parent. They are the only history the agent gets. */
+  turns: Turn[];
+  /** Start by asking for a simpler explanation, unless the chat already has turns. */
+  simplify?: boolean;
+  onTurn: (turn: Turn) => void;
+  /** Reports the question being answered, null when there is none. */
+  onPending?: (question: string | null) => void;
+  /** Both write to the document, and reject with the reason when they cannot. */
+  onApply: (markdown: string) => Promise<void>;
+  onInsertNote: (markdown: string) => Promise<void>;
+};
+
+const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
 /** One chat thread: questions and streamed answers, then a rewrite of the passage or the whole document. */
-export function useChatThread(scope: ChatScope, document: string) {
-  const [turns, setTurns] = useState<Turn[]>([]);
+export function useChatThread({ scope, document, turns, simplify, onTurn, onPending, onApply, onInsertNote }: Args) {
   const [pending, setPending] = useState<Turn | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
+  /** An accepted rewrite or a note is on its way to the document. */
+  const [writing, setWriting] = useState(false);
   const [error, setError] = useState("");
   const [input, setInput] = useState("");
   const abortRef = useRef<AbortController | null>(null);
@@ -46,12 +61,12 @@ export function useChatThread(scope: ChatScope, document: string) {
       if (!current()) return;
       if (mode === "merge") setPreview(stripWrappingFence(text));
       else {
-        setTurns((prev) => [...prev, { question, answer: text.trim() }]);
+        onTurn({ question, answer: text.trim() });
         setPending(null);
       }
     } catch (err) {
       if (!current() || ctrl.signal.aborted) return;
-      setError(err instanceof Error ? err.message : String(err));
+      setError(`${t.chat.errorPrefix} ${messageOf(err)}`);
       if (mode === "merge") setPreview(null);
       else setPending(null);
     } finally {
@@ -60,11 +75,18 @@ export function useChatThread(scope: ChatScope, document: string) {
   };
 
   useEffect(() => {
-    if (scope.kind === "selection" && scope.simplify) run("simplify", t.chat.simplifyQuestion, []);
+    if (simplify && turns.length === 0) run("simplify", t.chat.simplifyQuestion, []);
     return () => abortRef.current?.abort();
-    // Runs once per thread, the parent remounts a selection thread for a new selection.
+    // Runs once per thread, every session has its own.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const pendingQuestion = pending?.question ?? null;
+  useEffect(() => {
+    onPending?.(pendingQuestion);
+    // Only a new question matters, the callback changes on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingQuestion]);
 
   const ask = (text: string) => {
     const question = text.trim();
@@ -81,12 +103,32 @@ export function useChatThread(scope: ChatScope, document: string) {
     setPhase("idle");
   };
 
+  const write = async (action: () => Promise<void>) => {
+    setError("");
+    setWriting(true);
+    try {
+      await action();
+    } catch (err) {
+      setError(messageOf(err));
+    } finally {
+      setWriting(false);
+    }
+  };
+
+  /** The rewrite stays on screen when it could not be written. */
+  const accept = () => {
+    if (!preview) return;
+    write(async () => {
+      await onApply(preview);
+      setPreview(null);
+    });
+  };
+
   return {
-    turns,
     pending,
     preview,
-    phase,
     busy: phase !== "idle",
+    writing,
     error,
     input,
     setInput,
@@ -95,6 +137,7 @@ export function useChatThread(scope: ChatScope, document: string) {
     stop,
     merge: () => run("merge", "", turns),
     discardPreview: () => setPreview(null),
-    note: noteMarkdown(turns),
+    accept,
+    insertNote: () => write(() => onInsertNote(noteMarkdown(turns))),
   };
 }

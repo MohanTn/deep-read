@@ -1,51 +1,34 @@
+import { Button } from "../../components/app_shell/styledComponents";
 import { t } from "../../I18n";
+import type { ChatSession } from "../../lib/api";
 import ChatThread from "../chat_thread/page";
-import { CloseTab, Level, Scaled, Tab, TabBar, TabButton, Tabs, ZoomButton, ZoomGroup } from "./styledComponents";
-import type { ChatTab, ChatZoom, SelectionChat } from "./types";
+import SessionList from "../session_list/page";
+import { ChatBar, Level, Problem, Scaled, ZoomButton, ZoomGroup } from "./styledComponents";
+import type { ChatZoom } from "./types";
+import type { ChatSessions } from "./useChatSessions";
 
 type Props = {
   document: string;
   docTitle: string;
-  /** The open selection chat. Without one the chat covers the whole document. */
-  selection: SelectionChat | null;
-  tab: ChatTab;
-  onTab: (tab: ChatTab) => void;
-  onCloseSelection: () => void;
-  onApplyPassage: (markdown: string) => void;
-  onInsertPassageNote: (markdown: string) => void;
-  onApplyDocument: (markdown: string) => void;
-  onInsertDocumentNote: (markdown: string) => void;
+  chats: ChatSessions;
+  /** Writes an accepted rewrite to the document. Rejects with the reason when it cannot. */
+  onApply: (session: ChatSession, markdown: string) => Promise<void>;
+  onInsertNote: (session: ChatSession, markdown: string) => Promise<void>;
   /** The chat's own text size. Without it the chat stays at its normal size. */
   zoom?: ChatZoom;
 };
 
-const DOCUMENT_THREAD = { kind: "document" } as const;
-
-/** Docked chat: a Whole document tab that is always there, and a tab for the open selection chat. */
-export default function ChatPanel(props: Props) {
-  const { document, docTitle, selection, onTab, zoom } = props;
-  const tab = selection ? props.tab : "document";
-
+/** Docked chat: the chat bar, then the session list or the thread of the active session. */
+export default function ChatPanel({ document, docTitle, chats, onApply, onInsertNote, zoom }: Props) {
   return (
-    <Scaled $scale={zoom?.scale ?? 1}>
-      <TabBar>
-        <Tabs role="tablist" aria-label={t.chat.tabs}>
-          <Tab $active={tab === "document"}>
-            <TabButton role="tab" aria-selected={tab === "document"} onClick={() => onTab("document")}>
-              {t.chat.docTab}
-            </TabButton>
-          </Tab>
-          {selection && (
-            <Tab $active={tab === "selection"} title={selection.text}>
-              <TabButton role="tab" aria-selected={tab === "selection"} onClick={() => onTab("selection")}>
-                {selection.tabLabel}
-              </TabButton>
-              <CloseTab aria-label={t.chat.closeSelection} title={t.chat.closeSelection} onClick={props.onCloseSelection}>
-                ×
-              </CloseTab>
-            </Tab>
-          )}
-        </Tabs>
+    <Scaled $scale={zoom?.scale ?? 1} onKeyDown={chats.closeOnEscape}>
+      <ChatBar>
+        <Button ref={chats.listButtonRef} $size="small" $active={chats.listOpen} aria-expanded={chats.listOpen} onClick={chats.toggleList}>
+          {t.sessions.button(chats.sessions.length)}
+        </Button>
+        <Button $size="small" onClick={chats.newChat}>
+          {t.sessions.newChat}
+        </Button>
         {zoom && (
           <ZoomGroup role="group" aria-label={t.chat.zoomLabel}>
             <ZoomButton aria-label={t.chat.zoomOut} title={t.chat.zoomOut} onClick={zoom.zoomOut} disabled={!zoom.canZoomOut}>
@@ -59,26 +42,38 @@ export default function ChatPanel(props: Props) {
             </ZoomButton>
           </ZoomGroup>
         )}
-      </TabBar>
-      {selection && (
-        <ChatThread
-          key={selection.key}
-          scope={{ kind: "selection", passage: selection.passage, selection: selection.text, simplify: selection.simplify }}
-          document={document}
-          scopeLabel={selection.scopeLabel}
-          hidden={tab !== "selection"}
-          onApply={props.onApplyPassage}
-          onInsertNote={props.onInsertPassageNote}
+      </ChatBar>
+      {chats.error && <Problem role="alert">{chats.error}</Problem>}
+      {chats.listOpen && (
+        <SessionList
+          sessions={chats.sessions}
+          activeId={chats.active.id}
+          pending={chats.pending}
+          unsaved={chats.unsaved}
+          onOpen={chats.openSession}
+          onDelete={chats.deleteSession}
         />
       )}
-      <ChatThread
-        scope={DOCUMENT_THREAD}
-        document={document}
-        scopeLabel={`${t.chat.docScope} · ${docTitle}`}
-        hidden={tab !== "document"}
-        onApply={props.onApplyDocument}
-        onInsertNote={props.onInsertDocumentNote}
-      />
+      {chats.sessions.filter((s) => chats.visited.has(s.id)).map((session) => {
+        const { id, scope, turns } = session;
+        const active = id === chats.active.id;
+        return (
+          <ChatThread
+            key={id}
+            scope={scope}
+            document={document}
+            scopeLabel={scope.kind === "selection" ? scope.label : `${t.chat.docScope} · ${docTitle}`}
+            turns={turns}
+            simplify={id === chats.simplifyId}
+            onTurn={(turn) => chats.addTurn(id, turn)}
+            onPending={(question) => chats.setPending(id, question)}
+            inputRef={active ? chats.inputRef : undefined}
+            hidden={chats.listOpen || !active}
+            onApply={(markdown) => onApply(session, markdown)}
+            onInsertNote={(markdown) => onInsertNote(session, markdown)}
+          />
+        );
+      })}
     </Scaled>
   );
 }

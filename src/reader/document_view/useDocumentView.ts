@@ -1,18 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { t } from "../../I18n";
-import { api, type Claim, type Doc, type TemplateSummary } from "../../lib/api";
+import { api, type ChatSession, type Claim, type Doc, type SelectionScope, type TemplateSummary } from "../../lib/api";
 import { insertAfterBlock, replaceBlocks, splitBlocks } from "../../lib/blocks";
+import { locatePassage, type Place } from "../../lib/passage";
 import { applyResearch, mergeClaims, type ResearchResult, type ResearchScope } from "../../lib/research";
 import { ancestorKeys, collapsibleKeys, headingsOf, hiddenBlocks, titleOf, type Heading } from "../../lib/sections";
-import type { ChatTab, SelectionChat } from "../chat_panel/types";
+import { findTextRanges } from "../../lib/textRanges";
+import { useChatSessions } from "../chat_panel/useChatSessions";
 import type { EditAnchor } from "../edit_panel/types";
-import type { PopupRequest, SelectionInfo } from "./types";
+import type { SelectionInfo } from "./types";
 
 /** Highlight name for the open selection chat, styled in GlobalStyle with ::highlight(). */
 export const SELECTION_HIGHLIGHT = "dr-selection";
-
-/** Words of the selection shown in its chat tab. */
-const TAB_WORDS = 4;
 
 function blockIndexOf(node: Node | null): number | null {
   const el = node instanceof Element ? node : node?.parentElement;
@@ -47,16 +46,34 @@ export function readSelection(container: HTMLElement | null): SelectionInfo | nu
   };
 }
 
-/** "1. Problem statement" reads as "§1" in a tab and "§1 Problem statement" in the scope line. */
-function sectionNames(heading: Heading | undefined) {
-  if (!heading) return null;
-  const numbered = heading.text.match(/^(\d+(?:\.\d+)*)\.?\s+(.+)$/);
-  return numbered ? { short: `§${numbered[1]}`, long: `§${numbered[1]} ${numbered[2]}` } : { short: heading.text, long: heading.text };
+/** "1. Problem statement" reads as "§1 Problem statement". */
+function sectionName({ text }: Heading): string {
+  const numbered = text.match(/^(\d+(?:\.\d+)*)\.?\s+(.+)$/);
+  return numbered ? `§${numbered[1]} ${numbered[2]}` : text;
 }
 
-function snippet(text: string) {
-  const words = text.split(/\s+/).filter(Boolean);
-  return words.length > TAB_WORDS ? `${words.slice(0, TAB_WORDS).join(" ")}…` : words.join(" ");
+/** Every copy of the text that starts in these blocks, in page order. */
+const copiesIn = (container: HTMLElement, text: string, { start, end }: Place) =>
+  findTextRanges(container, text).filter((range) => {
+    const index = blockIndexOf(range.startContainer);
+    return index !== null && index >= start && index <= end;
+  });
+
+/** Which copy of the text in these blocks was selected, from 0. */
+function copyNumber(container: HTMLElement, text: string, place: Place, selected: Range): number | undefined {
+  // The selection may start with spaces, so take the first copy that ends after its start.
+  const nth = copiesIn(container, text, place).findIndex((copy) => copy.compareBoundaryPoints(Range.START_TO_END, selected) > 0);
+  return nth < 0 ? undefined : nth;
+}
+
+/** A chat's selected text on the page: the same copy inside its passage, or nearest to where it was when the passage is gone. */
+function findSelection(container: HTMLElement, scope: SelectionScope, at: Place | null): Range | undefined {
+  if (at) {
+    const copies = copiesIn(container, scope.selection, at);
+    return copies[scope.nth ?? 0] ?? copies[0];
+  }
+  const distance = (range: Range) => Math.abs((blockIndexOf(range.startContainer) ?? 0) - scope.start);
+  return findTextRanges(container, scope.selection).sort((a, b) => distance(a) - distance(b)).at(0);
 }
 
 export function useDocumentView(docId: string) {
@@ -65,8 +82,9 @@ export function useDocumentView(docId: string) {
   const [saving, setSaving] = useState(false);
   const [templates, setTemplates] = useState<TemplateSummary[]>([]);
   const [selection, setSelection] = useState<SelectionInfo | null>(null);
-  const [popup, setPopup] = useState<PopupRequest | null>(null);
-  const [chatTab, setChatTab] = useState<ChatTab>("document");
+  const chats = useChatSessions(docId);
+  /** The exact text each selection chat was started on, by session id. It goes stale when its block is drawn again. */
+  const exactRanges = useRef(new Map<string, { range: Range; text: string }>());
   /** Counts Ask and Simplify clicks, so each one shows the chat again if it was hidden. */
   const [askCount, setAskCount] = useState(0);
   const [draft, setDraft] = useState<string | null>(null);
@@ -89,17 +107,6 @@ export function useDocumentView(docId: string) {
     api.listTemplates().then(setTemplates, () => setTemplates([]));
   }, []);
 
-  // Keep the text the open selection chat is about highlighted, exactly as selected, with the CSS Custom Highlight API.
-  const chatRange = popup?.range;
-  useEffect(() => {
-    const registry = typeof CSS !== "undefined" ? CSS.highlights : undefined;
-    if (!chatRange || !registry || typeof Highlight === "undefined") return;
-    registry.set(SELECTION_HIGHLIGHT, new Highlight(chatRange));
-    return () => {
-      registry.delete(SELECTION_HIGHLIGHT);
-    };
-  }, [chatRange]);
-
   const markdown = doc?.markdown ?? "";
   const blocks = useMemo(() => splitBlocks(markdown), [markdown]);
   const headings = useMemo(() => headingsOf(blocks), [blocks]);
@@ -120,9 +127,28 @@ export function useDocumentView(docId: string) {
       blockIndex: Math.min(heading.index + offset, heading.end),
       headingIndex: heading.index,
       sectionEnd: heading.end,
-      section: sectionNames(heading)?.long,
+      section: sectionName(heading),
     };
   }, [editRequest, sections]);
+
+  const { id: chatId, scope: chatScope } = chats.active;
+  const editing = draft !== null;
+  const researching = research !== null;
+  // Keep the text the open selection chat is about highlighted, with the CSS Custom Highlight API.
+  // Folding, editing and the research banner draw the blocks again, so then the text is looked up again.
+  useEffect(() => {
+    const registry = typeof CSS !== "undefined" ? CSS.highlights : undefined;
+    const container = contentRef.current;
+    if (chatScope.kind !== "selection" || editing || !container || !registry || typeof Highlight === "undefined") return;
+    const exact = exactRanges.current.get(chatId);
+    const intact = exact && container.contains(exact.range.commonAncestorContainer) && exact.range.toString() === exact.text;
+    const range = intact ? exact.range : findSelection(container, chatScope, locatePassage(blocks, chatScope.passage, chatScope.start));
+    if (!range) return;
+    registry.set(SELECTION_HIGHLIGHT, new Highlight(range));
+    return () => {
+      registry.delete(SELECTION_HIGHLIGHT);
+    };
+  }, [chatId, chatScope, blocks, hidden, editing, researching]);
 
   const toggleSection = useCallback((key: string) => {
     setCollapsed((prev) => {
@@ -140,25 +166,6 @@ export function useDocumentView(docId: string) {
       contentRef.current?.querySelector(`[data-block-index="${heading.index}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" }),
     );
   };
-
-  const passage = popup
-    ? blocks.slice(popup.selection.start, popup.selection.end + 1).map((b) => b.raw).join("\n\n")
-    : "";
-
-  const selectionChat: SelectionChat | null = popup
-    ? (() => {
-        const names = sectionNames(headings.filter((h) => h.index <= popup.selection.start).pop());
-        const words = snippet(popup.selection.text);
-        return {
-          key: `${askCount}:${popup.selection.start}:${popup.selection.text}`,
-          tabLabel: names ? `${names.short} · ${words}` : words,
-          scopeLabel: names ? `${t.chat.selectionScope} ${names.long}` : t.chat.selectionScopeTop,
-          passage,
-          text: popup.selection.text,
-          simplify: popup.mode === "simplify",
-        };
-      })()
-    : null;
 
   const save = useCallback(
     async (next: string, claims?: Claim[]) => {
@@ -182,32 +189,47 @@ export function useDocumentView(docId: string) {
     setTimeout(() => setSelection(readSelection(contentRef.current)), 0);
   };
 
-  /** Ask or Simplify opens (or replaces) the selection chat and shows its tab. */
-  const openPopup = (mode: PopupRequest["mode"]) => {
+  /** Ask or Simplify starts a chat of its own about the selected text. */
+  const askAboutSelection = (simplify: boolean) => {
     if (!selection) return;
+    const { text, start, end } = selection;
+    const heading = headings.filter((h) => h.index <= start).pop();
     const sel = window.getSelection();
-    const range = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).cloneRange() : undefined;
-    setPopup({ mode, selection, range });
-    setChatTab("selection");
+    const range = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).cloneRange() : null;
+    const container = contentRef.current;
+    const id = chats.askAboutSelection(
+      {
+        kind: "selection",
+        label: heading ? `${t.chat.selectionScope} ${sectionName(heading)}` : t.chat.selectionScopeTop,
+        passage: blocks.slice(start, end + 1).map((b) => b.raw).join("\n\n"),
+        selection: text,
+        start,
+        nth: range && container ? copyNumber(container, text, { start, end }, range) : undefined,
+      },
+      simplify,
+    );
+    if (range) exactRanges.current.set(id, { range, text: range.toString() });
     setAskCount((n) => n + 1);
     clearSelection();
   };
 
-  const closePopup = () => {
-    setPopup(null);
-    setChatTab("document");
+  /** Where a chat's passage is by now. Throws rather than letting a write hit other text. */
+  const placeOf = ({ passage, start }: SelectionScope): Place => {
+    const at = locatePassage(blocks, passage, start);
+    if (!at) throw new Error(t.chat.passageChanged);
+    return at;
   };
 
-  const replacePassage = async (replacement: string) => {
-    if (!popup) return;
-    await save(replaceBlocks(markdown, popup.selection.start, popup.selection.end, replacement));
-    closePopup();
+  const applyRewrite = async ({ id, scope }: ChatSession, rewrite: string) => {
+    if (scope.kind === "document") return save(rewrite);
+    const at = placeOf(scope);
+    await save(replaceBlocks(markdown, at.start, at.end, rewrite));
+    chats.movePassage(id, rewrite, at.start);
   };
 
-  const insertNote = async (note: string) => {
-    if (!popup) return;
-    await save(insertAfterBlock(markdown, popup.selection.end, note));
-    closePopup();
+  const insertNote = async ({ scope }: ChatSession, note: string) => {
+    const after = scope.kind === "document" ? blocks.length - 1 : placeOf(scope).end;
+    await save(insertAfterBlock(markdown, after, note));
   };
 
   const undo = async () => setDoc(await api.undoDoc(docId));
@@ -264,7 +286,7 @@ export function useDocumentView(docId: string) {
     collapseAll: () => setCollapsed(new Set(collapsibleKeys(headings))),
     expandAll: () => setCollapsed(new Set()),
     research,
-    researching: research !== null,
+    researching,
     startResearch: () => setResearch({ scope: null, passage: "" }),
     factCheck,
     closeResearch: () => setResearch(null),
@@ -276,21 +298,15 @@ export function useDocumentView(docId: string) {
     openEdit,
     closeEdit: () => setEditRequest(null),
     selection,
-    popup,
-    selectionChat,
-    chatTab,
-    setChatTab,
+    chats,
     chatKey: String(askCount),
     draft,
     contentRef,
     canUndo: (doc?.versions.length ?? 0) > 0,
     handleMouseUp,
-    openPopup,
-    closePopup,
-    replacePassage,
+    askAboutSelection,
+    applyRewrite,
     insertNote,
-    applyDocument: (next: string) => save(next),
-    insertDocumentNote: (note: string) => save(insertAfterBlock(markdown, blocks.length - 1, note)),
     undo,
     startEdit,
     cancelEdit,

@@ -7,6 +7,3 @@ export type SelectionInfo = {
   top: number;
   left: number;
 };
-
-/** `range` is the exact selected text, kept highlighted while its chat is open. */
-export type PopupRequest = { mode: "ask" | "simplify"; selection: SelectionInfo; range?: Range };

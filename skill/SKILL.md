@@ -1,6 +1,6 @@
 ---
 name: deep-read
-description: Write a long document from a predefined template (explainer, system design, technical PRD with data schema and REST API, or manual) and open it in the Deep Read browser reader instead of dumping it in the terminal. Use when the user asks to learn or be taught a large topic, asks for a "deep read", a system or architecture design, a PRD, an API or schema design, a manual, guide or runbook, or wants to read a long explanation in the browser.
+description: Write a long document from a predefined template (explainer, system design, technical PRD with data schema and REST API, multi-repo PRD, or manual) and open it in the Deep Read browser reader instead of dumping it in the terminal. Use when the user asks to learn or be taught a large topic, asks for a "deep read", a system or architecture design, a PRD, a PRD across repos such as a service API and the client that consumes it, an API or schema design, a manual, guide or runbook, or wants to read a long explanation in the browser.
 ---
 
 # Deep Read
@@ -16,6 +16,7 @@ If `deep-read` is not on PATH, use `node <deep-read repo folder>/bin/deep-read.m
 | `explainer` | General knowledge, concepts, "how does X work", learning a topic. The default when nothing else fits. |
 | `system-design` | Architecture of a new system or a major change: components, main flow, incremental tickets, limits and failure modes. |
 | `prd` | A feature to build: full algorithm, shared contract, then incremental tickets with entity and endpoint diffs and acceptance criteria. |
+| `prd-multi-repo` | A feature that spans repos, such as a new API in a service repo and the client repo that consumes it: one shared contract, then tickets that each change one repo, in release order. |
 | `manual` | User manual, how-to guide, runbook or onboarding guide: prerequisites, numbered procedures, troubleshooting. |
 
 Run `deep-read templates` to see the current list, the user may have added more.
@@ -33,7 +34,18 @@ Run `deep-read template <id>` and use its output as the skeleton. Follow it exac
 - Prefer a diagram, pseudo code, a diff or a table over prose. Where prose is needed, write at most 2 short sentences in a row.
 - Write conditions as short acceptance criteria, `condition: result`, not as full sentences.
 - When an entity or endpoint changes, show it as a diff: `+` for each added property, `-` for each removed one, in the entity and in every request or response that exposes it.
-- In `prd` and `system-design`, check that the tickets add up to the full algorithm or system in section 1, with no step missing or extra.
+- In `prd`, `prd-multi-repo` and `system-design`, check that the tickets add up to the full algorithm or system in section 1, with no step missing or extra.
+
+### Multi-repo PRDs
+
+Before filling in `prd-multi-repo`, ground it in the real code of every repo:
+
+1. Find each repo. Use the paths the user gave, otherwise look for the named repo next to the current one. Ask if one cannot be found, never guess its code.
+2. Decide the roles. The repo that serves the API is the provider, every repo that calls it is a consumer.
+3. In the provider, read the closest existing endpoint, its entities, its error shape, and the contract file if there is one (such as an OpenAPI spec).
+4. In each consumer, read its API client, where its types come from, and the screen or job that will call the new endpoint.
+5. Take the test command of each repo from its own config or README.
+6. Where a consumer's current types or calls disagree with the provider, record it in "Decisions and open questions".
 
 ## 3. Open it (new documents)
 

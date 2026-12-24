@@ -44,6 +44,7 @@ Every generated document follows a predefined template from `templates/`, so doc
 | `explainer` | Why it matters, key concepts, how it works (flowchart), worked example, trade-offs, pitfalls, takeaways, further reading |
 | `system-design` | Full system (architecture diagram and main flow), components, shared contract, ticket plan, tickets, limits and failures, decisions |
 | `prd` | Full algorithm (diagram and pseudo code), shared contract, ticket plan, tickets (entity, endpoint and logic diffs with acceptance criteria), decisions |
+| `prd-multi-repo` | Full algorithm across repos, repositories and release order, shared contract, ticket plan with one repo per ticket, tickets (provider and consumer), decisions |
 | `manual` | Overview, prerequisites, quick start, procedures, configuration reference, troubleshooting, FAQ, glossary |
 
 ```bash
@@ -59,16 +60,29 @@ deep-read open draft.md --template prd           # refuses to open until the doc
 | `DEEPREAD_AGENT` | `claude` | `claude`, `pi` or `copilot` |
 | `DEEPREAD_MODEL` | agent default | Passed as `--model` |
 | `DEEPREAD_PORT` | `4777` | Server port |
-| `DEEPREAD_HOME` | `~/.deep-read` | Documents (with version history), `metadata.json` (document statuses) and `server.log` |
+| `DEEPREAD_HOME` | `~/.deep-read` | Documents (with version history), `metadata.json` (document statuses), `chats/` (chat sessions, one folder per document), `runs/`, `worktrees/`, `repos.json` (allowed commands per repo) and `server.log` |
 | `DEEPREAD_DOCUMENT_STATUS` | on | `off` hides document status and its `/api/v1` endpoints |
 | `DEEPREAD_STATUS_HEADER_SYNC` | on | `off` stops status changes from rewriting the `Status` row in documents |
+| `DEEPREAD_RUNS` | on | `off` hides the **Implement** button and its `/api/v1` endpoints |
 
 ## Reading flow
 
 1. **Select text.** An *Ask* or *Simplify* toolbar appears. The passage under discussion stays highlighted.
-2. **Popup.** Answers stream in with markdown and mermaid rendered. Ask as many follow-ups as you like. Esc closes it.
-3. **Merge into document.** The agent rewrites just that passage to include what you learned. Review the preview, then accept or discard. **Insert as note** adds the Q&A as a quote block after the passage instead.
-4. **Undo** steps back through every saved version. **Edit source** edits the raw markdown.
+2. **Chat.** Every Ask or Simplify starts a chat in the chat column. Answers stream in with markdown and mermaid rendered. Ask as many follow-ups as you like. Esc stops a running answer.
+3. **Merge into document.** The agent rewrites just that passage to include what you learned. Review the preview, then accept or discard. **Insert as note** adds the Q&A as a quote block after the passage instead. If the passage was edited in the meantime, nothing is written.
+4. **Sessions.** **New chat** starts a chat about the whole document. **Sessions** lists every chat of the document, to reopen or delete. Chats are saved after each answer, and the latest one opens with the document. A question still being answered during a refresh is lost.
+5. **Undo** steps back through every saved version. **Edit source** edits the raw markdown.
+
+## Implement an approved PRD
+
+A `prd` or `prd-multi-repo` document with status **Approved** gets an **Implement** button. It starts Claude Code (2.1.259 or later, `DEEPREAD_AGENT=claude` only) on the PRD, unattended.
+
+1. **Confirm.** Pick a ticket or the whole PRD, check the repo path (filled from the folder `deep-read open` ran in), and list the commands the agent may run, such as `npm ci` and `npm test`. File edits and these commands are allowed, everything else that needs permission is denied.
+2. **Watch.** The **Run** button shows each step and can stop the run. Closing the tab does not end it, `deep-read stop` does.
+3. **Review.** The changes stay uncommitted in a git worktree under `DEEPREAD_HOME/worktrees`, on the branch `deep-read/<document id>`. Your own checkout is never touched. The next ticket continues in the same worktree.
+4. **Reply** to answer a question or ask for a change, or copy the command to continue the session in a terminal.
+
+A listed command runs code the agent just wrote, with your user's full access.
 
 ## Control panel
 

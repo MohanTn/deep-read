@@ -19,7 +19,17 @@ export function findTextRanges(root: Node, needle: string): Range[] {
   const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   let text = "";
   const map: { node: Text; offset: number }[] = [];
+  let block: Element | null | undefined;
   for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    // Fold arrows and other buttons are not part of the text.
+    if (node.parentElement?.closest("button")) continue;
+    const host = node.parentElement?.closest("[data-block-index]");
+    // The page has no whitespace between blocks, but text selected across them does.
+    if (host !== block && text !== "" && !text.endsWith(" ")) {
+      text += " ";
+      map.push({ node, offset: 0 });
+    }
+    block = host;
     for (let i = 0; i < node.data.length; i++) {
       const ch = fold(node.data[i]);
       if (/\s/.test(ch)) {

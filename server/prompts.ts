@@ -146,6 +146,37 @@ export function buildEditPrompt(input: EditPromptInput): string {
   return parts.join("\n\n");
 }
 
+type ImplementInput = {
+  prdFile: string;
+  /** Shell commands the agent may run. */
+  commands: string[];
+  /** Id and name of the one ticket to build, absent for the whole PRD. */
+  ticket?: string;
+  multiRepo: boolean;
+};
+
+/** Starts an unattended run on an approved PRD. */
+export function implementPrompt({ prdFile, commands, ticket, multiRepo }: ImplementInput): string {
+  const lines = [`Read ${prdFile}. It is the approved spec. Implement it in this repo.`];
+  if (ticket) {
+    lines.push(
+      `Implement only ticket ${ticket}. Earlier tickets are already in this folder${multiRepo ? " or in the repo they name" : ""}.`,
+      "Keep their acceptance criteria passing.",
+    );
+  }
+  if (multiRepo) lines.push("Change only this repo. The shared contract in the PRD is fixed.");
+  lines.push(
+    "Follow the repo's own instructions and meet every acceptance criterion.",
+    "Do not commit, push, or change files outside this folder.",
+    commands.length
+      ? `Besides read-only commands you may run only these, exactly as written:\n${commands.map((c) => `- ${c}`).join("\n")}`
+      : "You may not run build or test commands. Say in your final message that the tests were not run.",
+    "If the spec is unclear, stop and end with your question.",
+    "End with what you built and what you could not verify.",
+  );
+  return lines.join("\n");
+}
+
 export function buildPrompt(req: AskRequest): string {
   switch (req.mode) {
     case "start":

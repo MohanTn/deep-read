@@ -18,6 +18,7 @@ import LineReadingView from "../line_reading/page";
 import { useLineReading } from "../line_reading/useLineReading";
 import Outline from "../outline/page";
 import ResearchBanner from "../research_banner/page";
+import RunControl from "../run_control/page";
 import SelectionToolbar from "../selection_toolbar/page";
 import StatusControl from "../status_control/page";
 import TextSettings from "../text_settings/page";
@@ -28,11 +29,13 @@ import { useDocumentView } from "./useDocumentView";
 type Props = { docId: string };
 
 const VERDICTS: Verdict[] = ["supported", "contradicted", "unresolved"];
+/** Templates whose documents can be handed to Claude Code. */
+const IMPLEMENTABLE = new Set(["prd", "prd-multi-repo"]);
 
 export default function DocumentView({ docId }: Props) {
   const view = useDocumentView(docId);
   const text = useTextSettings();
-  const { doc, popup } = view;
+  const { doc } = view;
   const claims = doc?.claims ?? [];
   const renderKey = `${doc?.markdown.length ?? 0}:${[...view.hidden].join(",")}:${view.draft === null}`;
   const evidence = useEvidence(view.contentRef, doc?.markdown ?? "", claims, view.showVerdicts && view.draft === null, renderKey);
@@ -117,6 +120,7 @@ export default function DocumentView({ docId }: Props) {
           <Button $size="small" onClick={reading.toggle} aria-pressed={reading.active} title={t.reading.title}>
             {t.reading.button}
           </Button>
+          {IMPLEMENTABLE.has(doc.template ?? "") && <RunControl key={doc.id} doc={doc} />}
           <ExportMenu doc={doc} onSaved={view.replaceDoc} />
         </>
       )}
@@ -165,14 +169,9 @@ export default function DocumentView({ docId }: Props) {
     <ChatPanel
       document={doc.markdown}
       docTitle={doc.title}
-      selection={view.selectionChat}
-      tab={view.chatTab}
-      onTab={view.setChatTab}
-      onCloseSelection={view.closePopup}
-      onApplyPassage={view.replacePassage}
-      onInsertPassageNote={view.insertNote}
-      onApplyDocument={view.applyDocument}
-      onInsertDocumentNote={view.insertDocumentNote}
+      chats={view.chats}
+      onApply={view.applyRewrite}
+      onInsertNote={view.insertNote}
       zoom={text.chat}
     />
   );
@@ -222,8 +221,8 @@ export default function DocumentView({ docId }: Props) {
         <SelectionToolbar
           top={view.selection.top}
           left={view.selection.left}
-          onAsk={() => view.openPopup("ask")}
-          onSimplify={() => view.openPopup("simplify")}
+          onAsk={() => view.askAboutSelection(false)}
+          onSimplify={() => view.askAboutSelection(true)}
           onFactCheck={view.factCheck}
           onEdit={view.openEdit}
         />
